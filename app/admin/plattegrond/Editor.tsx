@@ -17,6 +17,7 @@ import type { Pt, Kind, Obj, Laag, Bg, Doc, Meta, PartnerRij, Maat, Adapter } fr
 import { STANDAARD_NORMEN } from './types'
 import { r2, fmt, isBlok, hoeken, bbox, overlapt, draaiPunt, lengte, hekStuks, oppervlak, puntInPoly, afstandTotLijn, haaks } from './geo'
 import { kaartTegels, zoekAdres, type Adres } from './kaart'
+import { maakDxf } from './dxf'
 import { isTent, controleer, kengetallen, OMHULLEND, type Check } from './controle'
 import { maakBlad, kiesSchaal, PAPIER, SCHALEN, type Gebied } from './blad'
 
@@ -1025,6 +1026,13 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
     if (soort === 'svg') { download(URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })), bestandsnaam + '.svg'); return }
     const c = await naarCanvas(svg, Math.round(W * ppm * 2), Math.round(H * ppm * 2)); c.toBlob(bl => bl && download(URL.createObjectURL(bl), bestandsnaam + '.png'))
   }
+  // DXF voor AutoCAD en SketchUp: in meters, lagen blijven lagen
+  const exporteerDxf = () => {
+    const zicht = doc.objs.filter(zichtbaar)
+    if (!zicht.length) { flash('Er staat nog niets op de tekening'); return }
+    download(URL.createObjectURL(new Blob([maakDxf(zicht, lagen, naamVan)], { type: 'application/dxf' })), bestandsnaam + '.dxf')
+    flash('DXF opgeslagen. De tekening staat in meters: kies bij het openen meters als eenheid.', 6000)
+  }
   // PDF: tekenblad op echte schaal met legenda, noordpijl, schaalbalk en titelblok
   const exporteerPdf = async () => {
     if (!exportDlg) return
@@ -1513,6 +1521,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
                   <button onClick={() => { const n = prompt('Nieuwe naam', naam); if (n) { setNaam(n); setOpgeslagen('nee'); setLijst(l => l.map(x => x.id === huidigId ? { ...x, naam: n } : x)) } }}>Naam wijzigen</button>
                   <div style={{ height: 1, background: 'rgba(0,0,0,0.08)', margin: '4px 6px' }} />
                   <button onClick={() => exporteer('svg')}>Exporteer als SVG (Illustrator)</button>
+                  <button onClick={exporteerDxf}>Exporteer als DXF (AutoCAD, SketchUp)</button>
                   <button onClick={() => exporteer('png')}>Exporteer als PNG</button>
                   <div style={{ height: 1, background: 'rgba(0,0,0,0.08)', margin: '4px 6px' }} />
                   <button style={{ color: '#b3261e' }} onClick={verwijderPlattegrond}>Tekening verwijderen</button>
