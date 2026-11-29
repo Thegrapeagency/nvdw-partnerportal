@@ -1,14 +1,25 @@
 // Gemeentecheck: loopt de tekening na op wat gemeentes en veiligheidsregio's
-// doorgaans vragen bij een evenementenvergunning. Er is geen landelijke norm;
-// de getallen hieronder zijn de gangbare vuistregels en per tekening aan te
-// passen (doc.normen). De gemeente heeft altijd het laatste woord.
+// vragen bij een evenementenvergunning. Twee soorten regels:
+// - vuistregels (toiletten, EHBO, bar, dichtheid): per tekening aan te passen
+//   via doc.normen;
+// - het Bbgbop (Besluit brandveilig gebruik en basishulpverlening overige
+//   plaatsen, BWBR0040068): vaste maten, zie BB. Artikelnummers staan in de
+//   uitleg. De gemeente heeft altijd het laatste woord.
 import type { Doc, Obj, PartnerRij } from './types'
 import { STANDAARD_NORMEN } from './types'
 import { MATERIAAL, stijlVan } from './materialen'
-import { hoeken, overlapt, lengte, oppervlak, afstandSegPoly, middenVan, fmt, r2 } from './geo'
+import type { Pt } from './types'
+import { hoeken, overlapt, lengte, oppervlak, afstandSegPoly, afstandTotLijn, puntInPoly, middenVan, fmt, r2 } from './geo'
 
 export type Check = { id: string; status: 'ok' | 'actie' | 'tip'; titel: string; uitleg: string; ids?: string[]; naar?: 'gegevens' | 'locatie' | 'materialen' | 'normen' }
-export const OMHULLEND = new Set(['pagode', 'aluhal', 'easyup', 'stretch', 'stertent', 'tipi', 'spiegeltent', 'tent3', 'tent3x6', 'tent5', 'tent6x12', 'tent10x20', 'stretchtent', 'terras', 'verzamel', 'podium', 'backstage', 'parkeren', 'fietsen', 'tribune'])
+export const OMHULLEND = new Set(['pagode', 'aluhal', 'easyup', 'stretch', 'stertent', 'tipi', 'spiegeltent', 'tent3', 'tent3x6', 'tent5', 'tent6x12', 'tent10x20', 'stretchtent', 'terras', 'verzamel', 'podium', 'backstage', 'parkeren', 'fietsen', 'tribune', 'opstelplaats'])
+
+// Bbgbop: vaste maten uit het besluit (niet per tekening aan te passen)
+const BB = { tentAfstand: 5, compartiment: 2000, tweeUitgangen: 225, uitgangAfstand: 5, opstelAfstand: 40, routeBreedte: 4.5, bakAfstand: 2, m2pp: 0.25 }
+export const isTent = (o: Obj) => o.kind === 'materiaal' && (!!MATERIAAL[o.mat || '']?.tent || (o.mat || '').includes('tent'))
+const polyAfstand = (a: Pt[], b: Pt[]) => overlapt(a, b) ? 0 : Math.min(...a.map((p, i) => afstandSegPoly(p, a[(i + 1) % a.length], b)))
+const puntAfstand = (p: Pt, poly: Pt[]) => puntInPoly(p, poly) ? 0 : Math.min(...poly.map((q, i) => afstandTotLijn(p, q, poly[(i + 1) % poly.length])))
+const verUitElkaar = (os: Obj[]) => os.some((a, i) => os.slice(i + 1).some(b => polyAfstand(hoeken(a), hoeken(b)) >= BB.uitgangAfstand))
 
 // De kengetallen bovenin: wat heb je, en wat heb je nodig bij dit aantal bezoekers
 export type Kengetallen = { bez: number; capaciteit: number | null; uitgangM: number; uitgangNodig: number; uitgangen: number; wc: number; wcNodig: number; barM: number; barNodig: number; ehbo: boolean; hulpverleners: number }
@@ -80,6 +91,7 @@ export function controleer(doc: Doc, partnerById: Record<string, PartnerRij>): C
     }
     if (smal.length) uit.push({ id: 'calroute', status: 'actie', titel: 'Calamiteitenroute te smal', uitleg: `De route is smaller dan ${nl(n.calBreedte)} m.`, ids: smal.map(o => o.id) })
     else if (blokkers.size) uit.push({ id: 'calroute', status: 'actie', titel: `${blokkers.size} ${blokkers.size === 1 ? 'object staat' : 'objecten staan'} in de calamiteitenroute`, uitleg: 'Klik om ze te zien en schuif ze uit de rode band. Een hekpoort mag wel in de route staan.', ids: [...blokkers] })
+    else if (routes.some(r => (r.dik ?? MATERIAAL.calamiteitenroute.breedte!) < BB.routeBreedte - 1e-6)) uit.push({ id: 'calroute', status: 'tip', titel: 'Calamiteitenroute vrij, wel smaller dan 4,5 m', uitleg: `Niets in de weg. Het Bbgbop (art. 4.25) vraagt 4,5 m breed waarvan 3,25 m verhard en 4,2 m vrije hoogte, tenzij de gemeente iets anders bepaalt. Veel gemeentes rekenen met 3,5 m. Vraag na wat bij jou geldt.`, ids: routes.map(o => o.id) })
     else uit.push({ id: 'calroute', status: 'ok', titel: 'Calamiteitenroute vrij', uitleg: `${fmt(routes.reduce((s, r) => s + lengte(r.pts || []), 0))} route, ${nl(n.calBreedte)} m breed en niets in de weg.`, ids: routes.map(o => o.id) })
   }
 
@@ -91,6 +103,7 @@ export function controleer(doc: Doc, partnerById: Record<string, PartnerRij>): C
   if (uitg.length < 2) uit.push({ id: 'uitgang', status: 'actie', titel: 'Minimaal twee uitgangen', uitleg: 'Teken de ingang en de nooduitgangen in. Er horen er minstens twee te zijn, bij voorkeur tegenover elkaar.', naar: 'materialen', ids: uitg.map(o => o.id) })
   else if (teSmal.length) uit.push({ id: 'uitgang', status: 'actie', titel: 'Uitgang te smal', uitleg: `Een nooduitgang is minimaal ${nl(n.uitgangMin)} m breed.`, ids: teSmal.map(o => o.id) })
   else if (bez && cap < bez) uit.push({ id: 'uitgang', status: 'actie', titel: 'Te weinig uitgangsbreedte', uitleg: `${uitg.length} uitgangen, samen ${fmt(breedte)}: genoeg voor ${nl(cap)} personen (${n.uitgangPm} per meter). Je verwacht er ${nl(bez)}. Je hebt nog ${fmt((bez - cap) / n.uitgangPm)} extra nodig.`, ids: uitg.map(o => o.id) })
+  else if (bez > BB.tweeUitgangen && !verUitElkaar(uitg)) uit.push({ id: 'uitgang', status: 'actie', titel: 'Uitgangen liggen te dicht bij elkaar', uitleg: `Boven ${BB.tweeUitgangen} personen horen er twee uitgangen te zijn die minstens ${BB.uitgangAfstand} m uit elkaar liggen (Bbgbop art. 3.33).`, ids: uitg.map(o => o.id) })
   else uit.push({ id: 'uitgang', status: bez ? 'ok' : 'tip', titel: `${uitg.length} uitgangen, samen ${fmt(breedte)}`, uitleg: bez ? `Genoeg voor ${nl(cap)} personen bij ${n.uitgangPm} per meter. De breedtes staan bij elke uitgang op de tekening.` : 'Vul het aantal bezoekers in, dan reken ik de capaciteit na.', ids: uitg.map(o => o.id) })
 
   // 5. capaciteit publieksruimte
@@ -137,10 +150,69 @@ export function controleer(doc: Doc, partnerById: Record<string, PartnerRij>): C
   for (let i = 0; i < blokken.length; i++) for (let j = i + 1; j < blokken.length; j++) if (overlapt(hoeken(blokken[i]), hoeken(blokken[j]))) { ov.add(blokken[i].id); ov.add(blokken[j].id) }
   if (ov.size) uit.push({ id: 'overlap', status: 'actie', titel: `${ov.size} objecten staan over elkaar`, uitleg: 'Twee dingen kunnen niet op dezelfde plek staan. Klik om ze te zien.', ids: [...ov] })
 
-  // 10. tenten
-  const tenten = mats.filter(o => MATERIAAL[o.mat || '']?.tent || (o.mat || '').includes('tent'))
-  const groot = tenten.filter(o => o.w * o.h > 25)
-  if (groot.length) uit.push({ id: 'tent', status: 'tip', titel: `${groot.length} ${groot.length === 1 ? 'tent' : 'tenten'} groter dan 25 m²`, uitleg: 'Stuur het tentboek en het brandcertificaat van het doek mee. Bij meer dan 150 personen in één tent wil de brandweer ook een indeling van de tent op schaal 1:100 of 1:200 zien: maak daarvoor een kopie van deze tekening en exporteer alleen de tent.', ids: groot.map(o => o.id) })
+  // 10. tenten (Bbgbop)
+  const tenten = mats.filter(isTent)
+  const naamVan = (o: Obj) => o.label || `${MATERIAAL[o.mat || '']?.label || 'Tent'} ${nl(o.w)}×${nl(o.h)}`
+  const groot = tenten.filter(o => oppervlak(o) > 25)
+  if (groot.length) uit.push({ id: 'tent', status: 'tip', titel: `${groot.length} ${groot.length === 1 ? 'tent' : 'tenten'} groter dan 25 m²`, uitleg: 'Stuur het tentboek en het brandcertificaat van het doek mee. Is een tent bestemd voor meer dan 150 personen, dan vraagt het Bbgbop (art. 2.3) een losse plattegrond van die tent met de opstelling van tafels, stoelen en podium: maak daarvoor een kopie van deze tekening en exporteer alleen de tent op 1:100 of 1:200.', ids: groot.map(o => o.id) })
+
+  // 10a. afstand tussen tenten: binnen 5 m tellen ze als één brandcompartiment
+  if (tenten.length) {
+    const groep = tenten.map((_, i) => i)
+    const wortel = (i: number): number => groep[i] === i ? i : (groep[i] = wortel(groep[i]))
+    for (let i = 0; i < tenten.length; i++) for (let j = i + 1; j < tenten.length; j++) if (polyAfstand(hoeken(tenten[i]), hoeken(tenten[j])) < BB.tentAfstand - 1e-6) groep[wortel(i)] = wortel(j)
+    const clusters: Record<number, Obj[]> = {}
+    tenten.forEach((t, i) => { (clusters[wortel(i)] ||= []).push(t) })
+    const lijst = Object.values(clusters).map(os => ({ os, opp: os.reduce((s, o) => s + oppervlak(o), 0) }))
+    const teGroot = lijst.filter(c => c.opp > BB.compartiment)
+    const samen = lijst.filter(c => c.os.length > 1 && c.opp <= BB.compartiment && c.os.some(o => oppervlak(o) > 25))
+    if (teGroot.length) uit.push(teGroot[0].os.length === 1
+      ? { id: 'tentafstand', status: 'actie', titel: 'Tent groter dan 2.000 m²', uitleg: `Een tent is één brandcompartiment en dat mag hooguit ${nl(BB.compartiment)} m² zijn (Bbgbop art. 3.23). Deze is ${nl(Math.round(teGroot[0].opp))} m². Groter mag alleen bij een lage vuurbelasting: stem dat af met de brandweer.`, ids: teGroot.flatMap(c => c.os.map(o => o.id)) }
+      : { id: 'tentafstand', status: 'actie', titel: 'Tenten samen groter dan 2.000 m²', uitleg: `Tenten die dichter dan ${BB.tentAfstand} m bij elkaar staan tellen als één brandcompartiment, en dat mag hooguit ${nl(BB.compartiment)} m² zijn (Bbgbop art. 3.23 en 3.25). Hier staat ${nl(Math.round(teGroot[0].opp))} m² bij elkaar. Zet er ${BB.tentAfstand} m tussen.`, ids: teGroot.flatMap(c => c.os.map(o => o.id)) })
+    else if (samen.length) uit.push({ id: 'tentafstand', status: 'ok', titel: `${samen.reduce((s, c) => s + c.os.length, 0)} tenten staan binnen ${BB.tentAfstand} m van elkaar`, uitleg: `Ze tellen daardoor als één brandcompartiment (Bbgbop art. 3.25). De grootste groep is ${nl(Math.round(Math.max(...samen.map(c => c.opp))))} m², het maximum is ${nl(BB.compartiment)} m². Dat mag.`, ids: samen.flatMap(c => c.os.map(o => o.id)) })
+    else if (groot.length > 1) uit.push({ id: 'tentafstand', status: 'ok', titel: `Tenten staan ${BB.tentAfstand} m of meer uit elkaar`, uitleg: 'Elke tent is een eigen brandcompartiment (Bbgbop art. 3.25).' })
+  }
+
+  // 10b. per tent: klopt hij met de opgegeven hoogste bezetting
+  const leeg = groot.filter(o => !o.personen)
+  if (leeg.length) uit.push({ id: 'tentbezetting', status: 'tip', titel: `Hoogste bezetting invullen bij ${leeg.length} ${leeg.length === 1 ? 'tent' : 'tenten'}`, uitleg: 'Klik een tent aan en vul in hoeveel personen er hooguit tegelijk in zijn. Dan reken ik de uitgangen na en zie je wat er volgens het Bbgbop in moet hangen.', ids: leeg.map(o => o.id) })
+  for (const t of tenten.filter(o => (o.personen || 0) > 50)) {
+    const P = t.personen!, A = oppervlak(t), poly = hoeken(t)
+    const bij = (o: Obj, marge: number) => puntAfstand(middenVan(o), poly) <= marge
+    const ex = uitg.filter(o => bij(o, 1.5)), br = ex.reduce((s, o) => s + Math.max(o.w, o.h), 0)
+    const mist: string[] = []
+    if (P > Math.floor(A / BB.m2pp)) mist.push(`te vol: op ${nl(Math.round(A))} m² mogen hooguit ${nl(Math.floor(A / BB.m2pp))} personen staan (0,25 m² per persoon, art. 5.17)`)
+    if (!ex.length) mist.push('geen uitgang ingetekend in de tentwand')
+    else if (br * n.uitgangPm < P) mist.push(`uitgangen samen ${fmt(br)}, goed voor ${nl(Math.floor(br * n.uitgangPm))} personen (art. 3.35)`)
+    if (P > BB.tweeUitgangen && (ex.length < 2 || !verUitElkaar(ex))) mist.push(`twee uitgangen die minstens ${BB.uitgangAfstand} m uit elkaar liggen (art. 3.33)`)
+    if (P > 75 && !van('noodverlichting').some(o => bij(o, 1.5))) mist.push('noodverlichting en vluchtrouteaanduiding (art. 4.3 en 4.15)')
+    if (!van('blusser', 'haspel').some(o => bij(o, 2))) mist.push('blusmiddel (art. 4.20)')
+    if (P > 150 && !van('brandweeringang').some(o => bij(o, 2))) mist.push('brandweeringang (art. 4.24)')
+    uit.push(mist.length
+      ? { id: 'tent-' + t.id, status: 'actie', titel: `${naamVan(t)}: ${mist.length} ${mist.length === 1 ? 'punt' : 'punten'} bij ${nl(P)} personen`, uitleg: 'Nog regelen: ' + mist.join('; ') + '.', ids: [t.id], naar: 'materialen' }
+      : { id: 'tent-' + t.id, status: 'ok', titel: `${naamVan(t)}: in orde voor ${nl(P)} personen`, uitleg: `${ex.length} ${ex.length === 1 ? 'uitgang' : 'uitgangen'}, samen ${fmt(br)}${P > 75 ? ', noodverlichting' : ''}, blusmiddel${P > 150 ? ' en brandweeringang' : ''} staan erop.${P > 150 ? ' Lever deze tent ook als losse plattegrond aan, met de opstelling van de inventaris.' : ''}`, ids: [t.id] })
+  }
+
+  // 10c. brandweer: ingang en opstelplaats
+  const verblijf = tenten.filter(o => oppervlak(o) > 50)
+  if (verblijf.length) {
+    const opst = van('opstelplaats'), bi = van('brandweeringang')
+    if (!opst.length || !bi.length) uit.push({ id: 'brandweer', status: 'tip', titel: !opst.length && !bi.length ? 'Brandweeringang en opstelplaats intekenen' : !opst.length ? 'Opstelplaats brandweer intekenen' : 'Brandweeringang aanwijzen', uitleg: `Bij een tent groter dan 50 m² wil de brandweer zien waar ze naar binnen gaat en waar het voertuig staat. De opstelplaats ligt op hooguit ${BB.opstelAfstand} m van de brandweeringang (Bbgbop art. 4.24 en 4.26). Beide staan bij Veiligheid.`, naar: 'materialen' })
+    else {
+      const ver = bi.filter(b => !opst.some(o => puntAfstand(middenVan(b), hoeken(o)) <= BB.opstelAfstand))
+      uit.push(ver.length
+        ? { id: 'brandweer', status: 'actie', titel: 'Opstelplaats brandweer te ver weg', uitleg: `De opstelplaats ligt op hooguit ${BB.opstelAfstand} m van de brandweeringang (Bbgbop art. 4.26).`, ids: [...ver, ...opst].map(o => o.id) }
+        : { id: 'brandweer', status: 'ok', titel: 'Brandweeringang en opstelplaats', uitleg: `De opstelplaats ligt binnen ${BB.opstelAfstand} m van de brandweeringang.`, ids: [...bi, ...opst].map(o => o.id) })
+    }
+  }
+
+  // 10d. bakkramen en foodtrucks: 2 m van een tent en van elkaar
+  const bak = objs.filter(o => (o.kind === 'materiaal' && o.mat === 'bakkraam') || (o.kind === 'partner' && partnerById[o.partnerId || '']?.type === 'food'))
+  const dicht = new Set<string>()
+  bak.forEach((a, i) => {
+    for (const b of [...bak.slice(i + 1), ...tenten]) if (polyAfstand(hoeken(a), hoeken(b)) < BB.bakAfstand - 1e-6) { dicht.add(a.id); dicht.add(b.id) }
+  })
+  if (dicht.size) uit.push({ id: 'bakafstand', status: 'tip', titel: 'Bak- of foodkramen staan binnen 2 m van een tent of van elkaar', uitleg: `Wordt er op gas gekookt of gefrituurd, dan hoort er ${BB.bakAfstand} m tussen te zitten, gemeten vanaf de buitenkant (Bbgbop art. 5.14). Elektrisch en zonder frituur mag dichterbij.`, ids: [...dicht] })
 
   // 11. maatvoering
   const maten = objs.filter(o => o.kind === 'maat')

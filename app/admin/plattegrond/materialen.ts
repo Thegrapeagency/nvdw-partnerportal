@@ -80,6 +80,8 @@ const I = {
   verkeer: '<circle cx="12" cy="5" r="2.5"/><path d="M7 21l1-11h8l1 11M4 12l4-2M20 12l-4-2"/>',
   schrikhek: '<path d="M2 8h20v5H2z"/><path d="M5 13v7M19 13v7M6 8l-3 5M11 8l-3 5M16 8l-3 5M21 8l-3 5"/>',
   haspel: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 4v5M12 15v5M4 12h5M15 12h5"/>',
+  brandweer: '<path d="M12 3c1 3 4.5 4.5 4.5 8.5a4.5 4.5 0 01-9 0c0-1.6.7-2.7 1.6-3.7.3 1.2 1 1.9 1.6 2.1 0-2.6.3-4.7 1.3-6.9z"/><path d="M6 20.5h12"/>',
+  brandweerauto: '<rect x="2" y="8" width="13" height="8" rx="1"/><path d="M15 11h4l3 3v2h-7z"/><circle cx="7" cy="18" r="1.8"/><circle cx="18" cy="18" r="1.8"/><path d="M5 8V6h7v2"/>',
   noodlicht: '<rect x="3" y="8" width="18" height="8" rx="1"/><path d="M7 12h6M11 10l2 2-2 2M17 10v4"/>',
   munt: '<circle cx="12" cy="12" r="8"/><path d="M14.5 9.5a3 3 0 100 5M9 11h4M9 13h4"/>',
   kantoor: '<rect x="3" y="5" width="18" height="14" rx="1"/><path d="M7 9h4M7 12h10M7 15h6"/>',
@@ -163,6 +165,8 @@ MATERIALEN.push(
   { key: 'brandkraan', label: 'Brandkraan', cat: 'Veiligheid', w: 0.8, h: 0.8, kleur: '#c53030', icoon: I.brandkraan, rond: true },
   { key: 'haspel', label: 'Brandslanghaspel', cat: 'Veiligheid', w: 0.6, h: 0.6, kleur: '#c53030', icoon: I.haspel },
   { key: 'noodverlichting', label: 'Noodverlichting / transparant', cat: 'Veiligheid', w: 0.6, h: 0.3, kleur: '#2e8b3a', icoon: I.noodlicht },
+  { key: 'brandweeringang', label: 'Brandweeringang', cat: 'Veiligheid', w: 0.6, h: 0.6, kleur: '#c53030', icoon: I.brandweer },
+  { key: 'opstelplaats', label: 'Opstelplaats brandweer', cat: 'Veiligheid', w: 10, h: 4, kleur: '#c53030', icoon: I.brandweerauto },
   { key: 'gasflessen', label: 'Gasflessen', cat: 'Veiligheid', w: 1, h: 1, kleur: '#dd6b20', icoon: I.gas, brand: true },
   { key: 'verkeersregelaar', label: 'Verkeersregelaar', cat: 'Veiligheid', w: 0.8, h: 0.8, kleur: '#dd6b20', icoon: I.verkeer, rond: true },
   { key: 'schrikhek', label: 'Wegafzetting (schrikhek)', cat: 'Afzetting & grond', w: 2, h: 0.4, kleur: '#c53030', icoon: I.schrikhek, soort: 'lijn', stuk: 2, breedte: 0.4 },
@@ -186,7 +190,7 @@ MATERIALEN.push(
 export type Stijl = { s: 'bord' | 'vorm'; vul: string; tekst?: string; patroon?: 'kruis' | 'strepen'; icoon?: boolean }
 const ROOD = '#d9221c', GROEN = '#00843d', BLAUW = '#0b5cad'
 const STIJL: Record<string, Stijl> = {
-  blusser: { s: 'bord', vul: ROOD }, haspel: { s: 'bord', vul: ROOD }, brandkraan: { s: 'bord', vul: ROOD },
+  blusser: { s: 'bord', vul: ROOD }, brandweeringang: { s: 'bord', vul: ROOD }, opstelplaats: { s: 'vorm', vul: '#f7c1bd', tekst: 'BRANDWEER', patroon: 'strepen' }, haspel: { s: 'bord', vul: ROOD }, brandkraan: { s: 'bord', vul: ROOD },
   nooduitgang: { s: 'vorm', vul: GROEN, icoon: true }, aed: { s: 'bord', vul: GROEN }, verzamel: { s: 'bord', vul: GROEN }, noodverlichting: { s: 'bord', vul: GROEN },
   water: { s: 'bord', vul: BLAUW }, handen: { s: 'bord', vul: BLAUW }, verkeersregelaar: { s: 'bord', vul: '#e67700' }, gasflessen: { s: 'bord', vul: '#e67700' },
   camera: { s: 'bord', vul: '#333333' }, mobiel: { s: 'bord', vul: '#e6a700' }, stroom: { s: 'bord', vul: '#e6a700' }, looproute: { s: 'bord', vul: GROEN },

@@ -17,7 +17,7 @@ import type { Pt, Kind, Obj, Laag, Bg, Doc, Meta, PartnerRij, Maat, Adapter } fr
 import { STANDAARD_NORMEN } from './types'
 import { r2, fmt, isBlok, hoeken, bbox, overlapt, draaiPunt, lengte, hekStuks, oppervlak, puntInPoly, afstandTotLijn, haaks } from './geo'
 import { kaartTegels, zoekAdres, type Adres } from './kaart'
-import { controleer, kengetallen, OMHULLEND, type Check } from './controle'
+import { isTent, controleer, kengetallen, OMHULLEND, type Check } from './controle'
 import { maakBlad, kiesSchaal, PAPIER, SCHALEN, type Gebied } from './blad'
 
 type Tool = 'select' | 'direct' | 'rect' | 'ellipse' | 'line' | 'pen' | 'text' | 'measure' | 'calibrate' | 'hand' | 'zoom' | 'pipet' | 'nummer' | 'hek' | 'maat'
@@ -1261,7 +1261,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
         </g>
       )
       const nlm = (v: number) => String(r2(v)).replace('.', ',')
-      const tekst = (o.label || (m?.tent ? `${m.tent.kort} ${m.rond ? 'Ø' + nlm(o.w) : nlm(o.w) + '×' + nlm(o.h)}` : st.tekst) || (o.toonLabel ? m?.label : '') || '') + (m?.uitgang ? ` ${fmt(Math.max(o.w, o.h))}` : '')
+      const tekst = (o.label || (m?.tent ? `${m.tent.kort} ${m.rond ? 'Ø' + nlm(o.w) : nlm(o.w) + '×' + nlm(o.h)}` : st.tekst) || (o.toonLabel ? m?.label : '') || '') + (m?.uitgang ? ` ${fmt(Math.max(o.w, o.h))}` : '') + (o.personen && m?.tent ? ` · max ${o.personen.toLocaleString('nl-NL')} pers.` : '')
       const stap = m?.tent ? m.tent.stap : Math.max(0.5, (o.w > o.h ? o.w : o.h) / Math.max(3, Math.round((o.w > o.h ? o.w : o.h) / 1.5)))
       return (
         <g key={o.id} opacity={dek}>
@@ -1861,6 +1861,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
                   <label style={{ fontSize: 11, color: '#777162', display: 'flex', gap: 5, alignItems: 'center', cursor: 'pointer' }}><input type="checkbox" checked={!!enkel.publiek} onChange={e => wijzig([enkel.id], o => ({ ...o, publiek: e.target.checked }))} /> Publieksruimte</label>
                   {enkel.publiek && <label style={{ fontSize: 11, color: '#777162', display: 'flex', gap: 4, alignItems: 'center' }}><input style={{ ...mini, width: 52 }} type="number" step={0.5} min={0.5} value={enkel.dichtheid ?? normen.dichtheid} onChange={e => wijzig([enkel.id], o => ({ ...o, dichtheid: Math.max(0.1, parseFloat(e.target.value) || 2.5) }))} /> pers/m²</label>}
                 </div>}
+                {isTent(enkel) && <label title="Hoeveel personen er hooguit tegelijk in deze tent zijn. De check rekent hiermee de uitgangen na (Bbgbop)." style={{ fontSize: 11, color: '#777162', display: 'flex', gap: 6, alignItems: 'center', marginTop: 6 }}>Hoogste bezetting <input style={{ ...mini, width: 64 }} type="number" min={0} step={10} placeholder="0" value={enkel.personen ?? ''} onChange={e => { const v = Math.max(0, Math.round(parseFloat(e.target.value) || 0)); wijzig([enkel.id], o => ({ ...o, personen: v || undefined })) }} /> pers.</label>}
                 {enkel.kind === 'materiaal' && <label style={{ fontSize: 11, color: '#777162', display: 'flex', gap: 5, alignItems: 'center', marginTop: 6, cursor: 'pointer' }}><input type="checkbox" checked={!!enkel.toonLabel} onChange={e => wijzig([enkel.id], o => ({ ...o, toonLabel: e.target.checked }))} /> Naam tonen</label>}
                 {enkel.kind === 'text' && <label style={{ fontSize: 11, color: '#777162', display: 'block', marginTop: 4 }}>Lettergrootte (m)
                   <input style={mini} type="number" step={0.1} value={r2(enkel.tekstgrootte || 1)} onChange={e => wijzig([enkel.id], o => ({ ...o, tekstgrootte: Math.max(0.1, parseFloat(e.target.value) || 1) }))} /></label>}
