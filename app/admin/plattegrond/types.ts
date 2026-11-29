@@ -47,6 +47,8 @@ export type Doc = {
   deelnemers?: PartnerRij[] // los toegevoegd in deze tekening
   // Versies van de indeling: de actieve staat in objs, de andere wachten hier.
   versies?: { id: string; naam: string; objs: Obj[] }[]; versie?: string
+  // Veiligheidsplan: antwoorden per veld (zie plan.ts)
+  plan?: Record<string, string | string[][]>
 }
 
 export type Adapter = {

@@ -18,6 +18,8 @@ import { STANDAARD_NORMEN } from './types'
 import { r2, fmt, isBlok, hoeken, bbox, overlapt, draaiPunt, lengte, hekStuks, oppervlak, puntInPoly, afstandTotLijn, haaks } from './geo'
 import { kaartTegels, zoekAdres, type Adres } from './kaart'
 import { maakDxf } from './dxf'
+import { feitenVan, planInhoud, planPdf, type Plan } from './plan'
+import PlanDialoog from './PlanDialoog'
 import { isTent, controleer, kengetallen, OMHULLEND, type Check } from './controle'
 import { maakBlad, kiesSchaal, PAPIER, SCHALEN, type Gebied } from './blad'
 
@@ -83,6 +85,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
   const [groepHoek, setGroepHoek] = useState<number | null>(null) // tijdens het draaien van een groep
   const [draaiInvoer, setDraaiInvoer] = useState('45')
   const [meerOpen, setMeerOpen] = useState(false)
+  const [planOpen, setPlanOpen] = useState(false)
   const [tentDlg, setTentDlg] = useState<{ key: string; w: string; h: string; op?: Pt; publiek: boolean } | null>(null)
   const [toonHulp, setToonHulp] = useState(false)
   const [maat, setMaatSvg] = useState({ w: 1000, h: 700 })
@@ -480,7 +483,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
     const k = (e: KeyboardEvent) => {
       setAlt(e.altKey)
       const t = e.target as HTMLElement
-      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || tekstEdit || verplaatsDlg || metaDlg || exportDlg || tentDlg) return
+      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || tekstEdit || verplaatsDlg || metaDlg || exportDlg || tentDlg || planOpen) return
       const cmd = e.metaKey || e.ctrlKey, key = e.key.toLowerCase(), code = e.code
       if (e.key === ' ') { spatie.current = true; e.preventDefault(); return }
       if (cmd) {
@@ -1059,6 +1062,32 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
     } catch (e) { flash('PDF maken mislukt: ' + (e as Error).message, 8000); setExportDlg(d => d && { ...d, bezig: false }) }
   }
 
+  // Veiligheidsplan: A4 staand, met de situatietekening als bijlage
+  const exporteerPlan = async (plan: Plan, opties: { tekening: boolean; controle: boolean }) => {
+    try {
+      const d = { ...doc, meta: { ...meta, evenement: meta.evenement || naam } }
+      const f = feitenVan(d, partnerById, naamVan)
+      let tekening: { dataUrl: string } | null = null
+      const b = inhoudBbox()
+      if (opties.tekening && b) {
+        setSel([]); await new Promise(r => setTimeout(r, 40))
+        const blad = await maakBlad({
+          inhoud: tekeningInhoud, bbox: b, papier: 'A4', schaal: 'auto', titel: 'Situatietekening', vakken: true,
+          meta: d.meta, merk: adapter.merk, noordHoek: doc.kaart ? 0 : (meta.noordHoek ?? 0),
+          bron: doc.kaart?.zichtbaar ? `Ondergrond: PDOK ${doc.kaart.type === 'luchtfoto' ? 'Luchtfoto' : 'BGT'} (CC BY 4.0)` : '',
+          legenda: { vlakken: pakketTelling.map(p => ({ kleur: p.maat.kleur, label: p.maat.label, aantal: p.n })), symbolen: telling, nummers: genummerd.map(o => ({ nr: o.nr!, naam: naamVan(o) })) },
+        })
+        const pxmm = blad.dpi / 25.4
+        tekening = { dataUrl: (await naarCanvas(blad.svg, Math.round(blad.W * pxmm), Math.round(blad.H * pxmm))).toDataURL('image/jpeg', 0.92) }
+      }
+      const pdf = await planPdf({ hoofdstukken: planInhoud(plan, f, opties.controle ? controleer(d, partnerById) : undefined), f, merk: adapter.merk, kleur: adapter.thema.inkt, naam, tekening })
+      const nm = `${bestandsnaam} Veiligheidsplan.pdf`
+      const test = typeof window !== 'undefined' && (window as unknown as { __pgTest?: (b: Blob, n: string) => void }).__pgTest
+      if (test) test(pdf.output('blob'), nm); else pdf.save(nm)
+      flash('Veiligheidsplan opgeslagen als PDF. Lees het na voordat je het instuurt.', 6000)
+    } catch (e) { flash('PDF maken mislukt: ' + (e as Error).message, 8000) }
+  }
+
   // ---- tekenen ----
   const sw = 1 / view.s
   // T = hoogte van tekst op de tekening, in meters. Automatisch zo gekozen dat
@@ -1511,6 +1540,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
             : <button style={{ ...AS.btnSm, padding: '7px 12px', color: '#9a5b00', border: '1px solid #e8c98a', background: '#fff8e8' }} onClick={() => opslaan()} title="⌘S">{opgeslagen === 'bezig' ? 'Opslaan…' : 'Opslaan'}</button>)}
           {huidigId && <>
             <button style={{ ...AS.btnSm, padding: '7px 12px' }} onClick={() => setMetaDlg({ ...meta, evenement: meta.evenement || naam })} title="Naam, locatie, datum en bezoekers van het evenement">Gegevens</button>
+            <button style={{ ...AS.btnSm, padding: '7px 12px' }} onClick={() => setPlanOpen(true)} title="Veiligheidsplan dat de gegevens uit de tekening overneemt">Veiligheidsplan</button>
             <button style={{ ...AS.btn, marginTop: 0, padding: '8px 15px', display: 'flex', alignItems: 'center', gap: 7 }} onClick={() => setExportDlg({ papier: 'A3', schaal: 'auto', titel: 'Situatietekening', vakken: true })} title="Tekenblad op schaal met legenda, noordpijl en titelblok">{ik('<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>')}PDF voor gemeente</button>
             <div style={{ position: 'relative' }}>
               <button style={{ ...AS.btnSm, padding: '7px 11px' }} onClick={() => setMeerOpen(v => !v)} title="Meer: kopie, hernoemen, exporteren, verwijderen">Meer ▾</button>
@@ -1532,6 +1562,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
         </div>
       </div>
 
+      {planOpen && <PlanDialoog plan={doc.plan || {}} zet={pl => setDoc(d => ({ ...d, plan: pl }), false)} feiten={feitenVan({ ...doc, meta: { ...meta, evenement: meta.evenement || naam } }, partnerById, naamVan)} openPunten={checkActies} maakPdf={exporteerPlan} sluit={() => setPlanOpen(false)} />}
             {metaDlg && (
               <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,20,0.32)', backdropFilter: 'blur(2px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }} onPointerDown={e => { if (e.target === e.currentTarget && !metaDlg.nieuw) setMetaDlg(null) }}>
                 <div className="pg-dlg" style={{ ...AS.card, width: 420, margin: 0, maxHeight: '92%', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.22)' }}>
