@@ -8,6 +8,7 @@
 import type { Doc, Obj, PartnerRij } from './types'
 import { STANDAARD_NORMEN } from './types'
 import { MATERIAAL, stijlVan } from './materialen'
+import { stroomBalans, spanningsval, kabelType, isAggregaat } from './techniek'
 import type { Pt } from './types'
 import { hoeken, overlapt, lengte, oppervlak, afstandSegPoly, afstandTotLijn, puntInPoly, middenVan, fmt, r2 } from './geo'
 
@@ -129,6 +130,18 @@ export function controleer(doc: Doc, partnerById: Record<string, PartnerRij>): C
   if (bez && kg.barM > 0) uit.push(kg.barM + 1e-6 < kg.barNodig
     ? { id: 'bar', status: 'tip', titel: `Bar: ${fmt(kg.barM)} van ${fmt(kg.barNodig)}`, uitleg: `Vuistregel: één strekkende meter bar per ${n.barPer} bezoekers. Te weinig bar geeft rijen. Dit is geen eis van de gemeente.` }
     : { id: 'bar', status: 'ok', titel: `Bar: ${fmt(kg.barM)} strekkende meter`, uitleg: `Genoeg voor ${nl(Math.floor(kg.barM * n.barPer))} bezoekers bij één meter per ${n.barPer}.` })
+
+  // 6c. stroom: gevraagd vermogen tegenover de aggregaten
+  const sb = stroomBalans(doc), kw = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',')
+  if (sb.verbruikers) {
+    const ids = objs.filter(isAggregaat).map(o => o.id)
+    if (!sb.aggregaten) uit.push({ id: 'stroom', status: 'tip', titel: `Stroom: ${kw(sb.gevraagd)} kW gevraagd, geen aggregaat`, uitleg: 'Er staan aansluitingen op de tekening maar geen aggregaat. Komt de stroom van een vaste aansluiting, zet dan een verdeelkast op de tekening en noem het in het veiligheidsplan.', naar: 'materialen' })
+    else if (sb.gevraagd > sb.beschikbaar + 1e-6) uit.push({ id: 'stroom', status: 'actie', titel: `Stroom: ${kw(sb.gevraagd)} kW gevraagd, ${kw(sb.beschikbaar)} kW opgesteld`, uitleg: `De aggregaten leveren samen ${sb.kva} kVA, bij cos phi 0,8 is dat ${kw(sb.beschikbaar)} kW. Kies een zwaarder aggregaat of zet er een bij.`, ids })
+    else if ((sb.belasting || 0) > 0.8) uit.push({ id: 'stroom', status: 'tip', titel: `Stroom: aggregaat op ${Math.round((sb.belasting || 0) * 100)}% belast`, uitleg: `${kw(sb.gevraagd)} kW van ${kw(sb.beschikbaar)} kW. Verhuurders adviseren hooguit 80% continu, zodat er ruimte is voor aanloopstromen.`, ids })
+    else uit.push({ id: 'stroom', status: 'ok', titel: `Stroom: ${kw(sb.gevraagd)} kW van ${kw(sb.beschikbaar)} kW`, uitleg: `${sb.kva} kVA opgesteld, belasting ${Math.round((sb.belasting || 0) * 100)}%.` })
+  }
+  const zwak = objs.filter(o => o.kind === 'hek' && o.mat === 'stroomkabel' && spanningsval(kabelType(o), lengte(o.pts || [])) > 5)
+  if (zwak.length) uit.push({ id: 'kabel', status: 'tip', titel: `${zwak.length} ${zwak.length === 1 ? 'stroomkabel' : 'stroomkabels'} met meer dan 5% spanningsval`, uitleg: 'Bij vollast zakt de spanning over deze lengte te ver. Kies een zwaardere kabel of zet het aggregaat dichterbij.', ids: zwak.map(o => o.id) })
 
   // 7. EHBO
   const ehbo = van('ehbo')

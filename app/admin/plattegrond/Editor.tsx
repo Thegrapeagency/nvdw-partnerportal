@@ -20,6 +20,7 @@ import { kaartTegels, zoekAdres, type Adres } from './kaart'
 import { maakDxf } from './dxf'
 import { feitenVan, planInhoud, planPdf, type Plan } from './plan'
 import PlanDialoog from './PlanDialoog'
+import { STROOM, AANSLUITINGEN, AANSLUITING, KVA, maxKw, isAggregaat, kvaVan, aggKw, aggAmpere, spanningsval, kabelType, stroomLabel, stroomBalans, toebehoren } from './techniek'
 import { isTent, controleer, kengetallen, OMHULLEND, type Check } from './controle'
 import { maakBlad, kiesSchaal, PAPIER, SCHALEN, type Gebied } from './blad'
 
@@ -330,7 +331,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
     if (m.tent) { setTentDlg({ key: m.key, w: String(m.w), h: String(m.h), op, publiek: false }); return }
     if (isLijn(m)) { setHekMat(m.key); setTool('hek'); flash(m.soort === 'route' ? `Klik de ${m.label.toLowerCase()} aan, punt voor punt. De band laat zien wat vrij moet blijven.` : `Teken de lijn waar de ${m.label.toLowerCase()} moeten komen. De tool telt de stuks.`, 5000); return }
     const c = op || midden()
-    const basis: Obj = { id: uid(), kind: 'materiaal', mat: m.key, x: rs(c[0] - m.w / 2), y: rs(c[1] - m.h / 2), w: m.w, h: m.h, rot: 0, laag: laagVoor('materiaal', m.key), ...(m.uitgang ? { toonLabel: true } : {}) }
+    const basis: Obj = { id: uid(), kind: 'materiaal', mat: m.key, x: rs(c[0] - m.w / 2), y: rs(c[1] - m.h / 2), w: m.w, h: m.h, rot: 0, laag: laagVoor('materiaal', m.key), ...(m.uitgang ? { toonLabel: true } : {}), ...(STROOM[m.key] || {}), ...(m.key === 'aggregaat' ? { kva: 60 } : m.key === 'aggregaat_groot' ? { kva: 150 } : {}) }
     voegToe([op ? basis : vrijePlek(basis)]); setTool('select')
   }
   const plaatsLegenda = () => {
@@ -932,6 +933,8 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
   const genummerd = useMemo(() => doc.objs.filter(o => o.nr).sort((a, b) => a.nr! - b.nr!), [doc.objs])
   const checks = useMemo(() => controleer(doc, partnerById), [doc, partnerById])
   const kg = useMemo(() => kengetallen(doc, partnerById), [doc, partnerById])
+  const stroom = useMemo(() => stroomBalans(doc), [doc])
+  const extra = useMemo(() => toebehoren(doc), [doc])
   // ---- versies van de indeling ----
   const versies = doc.versies || []
   const wisselVersie = (id: string) => { if (id === doc.versie) return; setSel([]); setDoc(d => { const vs = (d.versies || []).map(v => v.id === d.versie ? { ...v, objs: d.objs } : v); const doel = vs.find(v => v.id === id); return doel ? { ...d, versies: vs, versie: id, objs: doel.objs } : d }) }
@@ -980,11 +983,18 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
     try { const r = await zoekAdres(adresQ); setAdressen(r); if (!r.length) flash('Geen adres gevonden. Probeer straat en plaats.') } catch (e) { flash((e as Error).message) }
   }
 
+  const kommaNl = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',')
+  const t5 = (a: { a: number; fasen: number; mm2: number }) => `${a.a} A (${a.fasen === 3 ? 5 : 3} x ${String(a.mm2).replace('.', ',')} mm²)`
   // ---- materiaallijst (CSV voor de verhuurder) ----
   const csv = () => {
     const rijen = [['Categorie', 'Materiaal', 'Aantal', 'Strekkende meters', 'Maat (m)']]
     for (const t of telling) rijen.push([t.mat.cat, t.mat.label, String(t.stuks), t.meter ? r2(t.meter).toString().replace('.', ',') : '', `${t.mat.w} x ${t.mat.h}`.replace(/\./g, ',')])
     for (const p of pakketTelling) rijen.push(['Partners', p.maat.label, String(p.n), '', ''])
+    for (const x of extra) rijen.push(['Toebehoren', x.label, x.aantal.replace('×', ''), '', ''])
+    for (const a of stroom.perKva) rijen.push(['Stroomplan', `Aggregaat ${a.kva} kVA`, String(a.n), '', `${kommaNl(aggKw(a.kva))} kW, ${Math.round(aggAmpere(a.kva))} A per fase`])
+    for (const t of stroom.perType) rijen.push(['Stroomplan', `Aansluiting ${t.a.label}`, String(t.n), '', ''])
+    for (const k of stroom.kabels) rijen.push(['Stroomplan', `Stroomkabel ${t5(k.a)}`, String(k.stuks), kommaNl(k.meter), 'lengtes van 25 m'])
+    if (stroom.verbruikers || stroom.aggregaten) rijen.push(['Stroomplan', 'Gevraagd vermogen (kW)', kommaNl(stroom.gevraagd), '', ''], ['Stroomplan', 'Opgesteld vermogen (kW)', kommaNl(stroom.beschikbaar), '', `${stroom.kva} kVA`])
     const tekst = rijen.map(r => r.map(c => `"${c.replace(/"/g, '""')}"`).join(';')).join('\n')
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + tekst], { type: 'text/csv' })); a.download = `materiaallijst ${naam}.csv`; a.click()
   }
@@ -1252,6 +1262,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
             {o.mat === 'schrikhek' && <polyline points={pl} fill="none" stroke="#fff" {...dun(lw, 1)} strokeDasharray={`${T * 0.3} ${T * 0.3}`} />}
             {naden.map((n, i) => <line key={i} x1={n.x + n.uy * T * 0.22} y1={n.y - n.ux * T * 0.22} x2={n.x - n.uy * T * 0.22} y2={n.y + n.ux * T * 0.22} stroke={c} {...dun(lw, 1)} />)}
           </>}
+          {o.mat === 'stroomkabel' && !isSel && <text x={lx} y={ly - T * 0.45} transform={`rotate(${hoek} ${lx} ${ly})`} fontSize={T * 0.55} textAnchor="middle" fill={c} fontFamily={FONT} fontWeight={700} stroke="#fff" strokeWidth={T * 0.14} paintOrder="stroke">{kabelType(o).a} A · {fmt(lengte(pts))}</text>}
           {isSel && <text data-ui x={lx} y={ly - br / 2 - T * 0.4} transform={`rotate(${hoek} ${lx} ${ly})`} fontSize={12 * sw} textAnchor="middle" fill="#2b6cb0" fontFamily={FONT} fontWeight={700} stroke="#fff" strokeWidth={3 * sw} paintOrder="stroke">{hekStuks(o)}× {m?.label.toLowerCase()} · {fmt(lengte(pts))}</text>}
           {isSel && <polyline data-ui points={pl} fill="none" stroke="#2b6cb0" strokeWidth={1.5 * sw} strokeDasharray={`${4 * sw} ${3 * sw}`} />}
         </g>
@@ -1327,6 +1338,21 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
         {blokTekst(o, tekst, tk, leesRot)}
         {toonMaten && isSel && o.kind === 'partner' && <text data-ui x={cx} y={o.y - 8 * sw} fontSize={11 * sw} textAnchor="middle" fill="#2b6cb0" fontFamily={FONT} fontWeight={700}>{r2(o.w)} × {r2(o.h)} m</text>}
         {kaders}
+      </g>
+    )
+  }
+  // Stroomlabel: kVA bij een aggregaat, type aansluiting bij een verbruiker.
+  // Hoort bij de laag Stroom & techniek: zet je die uit, dan verdwijnen ze.
+  const stroomLaagAan = lagen.find(l => l.id === 'stroom')?.zichtbaar !== false
+  const renderStroom = (o: Obj) => {
+    const s = stroomLabel(o); if (!s || !stroomLaagAan || !zichtbaar(o)) return null
+    const b = bbox(hoeken(o)), fs = T * 0.5, w = fs * (s.length * 0.6 + 1.5), h = fs * 1.5
+    const x = (b.x1 + b.x2) / 2 - w / 2, y = b.y2 + fs * 0.25
+    return (
+      <g key={'st' + o.id} pointerEvents="none">
+        <rect x={x} y={y} width={w} height={h} rx={h * 0.25} fill="#ffd60a" stroke="#111" strokeWidth={fs * 0.08} />
+        <path d={`M${x + fs * 0.75} ${y + h * 0.15}l${-fs * 0.3} ${h * 0.4}h${fs * 0.28}l${-fs * 0.12} ${h * 0.32}l${fs * 0.42} ${-h * 0.46}h${-fs * 0.28}z`} fill="#111" />
+        <text x={x + fs * 1.15} y={y + h / 2} fontSize={fs} dominantBaseline="central" fill="#111" fontFamily={FONT} fontWeight={700}>{s}</text>
       </g>
     )
   }
@@ -1644,6 +1670,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
               chip('Nooduitgang', `${nl(kg.uitgangM, 1)} m`, kg.bez ? `${nl(kg.uitgangNodig, 1)} m` : null, kg.uitgangen < 2 && kg.bez ? 'tekort' : st(kg.uitgangM, kg.uitgangNodig), `Breedte van alle (nood)uitgangen samen, tegenover wat nodig is bij ${normen.uitgangPm} personen per meter. Minimaal twee uitgangen.`, dl(kg.uitgangM, kg.uitgangNodig)),
               chip('Toiletten', `${kg.wc}`, kg.bez ? `${kg.wcNodig}` : null, st(kg.wc, kg.wcNodig), `Eén toilet per ${normen.toiletPer} bezoekers, minimaal twee. Een toiletwagen telt voor 8, een urinoir voor 4.`, dl(kg.wc, kg.wcNodig)),
               chip('Bar', `${nl(kg.barM, 1)} m`, kg.bez ? `${nl(kg.barNodig, 1)} m` : null, st(kg.barM, kg.barNodig), `Strekkende meter bar, tegenover de vuistregel van één meter per ${normen.barPer} bezoekers.`, dl(kg.barM, kg.barNodig)),
+              chip('Stroom', stroom.aggregaten ? `${nl(stroom.beschikbaar)} kW` : stroom.verbruikers ? 'geen aggregaat' : 'nog niets', stroom.aggregaten && stroom.verbruikers ? `${nl(stroom.gevraagd, 1)} kW` : null, !stroom.verbruikers ? 'leeg' : stroom.beschikbaar + 1e-6 >= stroom.gevraagd ? 'ok' : 'tekort', `Opgesteld vermogen van de aggregaten (kVA maal cos phi 0,8) tegenover de afname van alles wat een aansluiting heeft.${stroom.aggregaten ? ` Samen ${stroom.kva} kVA, ${Math.round(stroom.ampere)} A per fase.` : ''}`, stroom.belasting == null ? null : stroom.belasting > 1 ? 1 / stroom.belasting : 1),
               chip('EHBO', kg.ehbo ? 'post staat erop' : 'geen post', kg.ehbo && kg.bez ? null : null, kg.ehbo ? (kg.bez ? 'ok' : 'leeg') : (kg.bez ? 'tekort' : 'leeg'), `Eén hulpverlener per ${normen.ehboPer} bezoekers, minimaal twee.${kg.bez ? ` Bij dit aantal: ${kg.hulpverleners} hulpverleners.` : ''}`, kg.ehbo ? 1 : 0),
             ]
           })()}
@@ -1740,6 +1767,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
                 <g id="kaartlaag" opacity={doc.kaart?.opacity ?? 1} style={{ pointerEvents: 'none' }}>{tegels.map(t => <image key={t.href} href={t.href} x={t.x} y={t.y} width={t.s * 1.002} height={t.s * 1.002} />)}</g>
                 {doc.bg && <image data-bg="1" href={doc.bg.src} x={doc.bg.x} y={doc.bg.y} width={doc.bg.w} height={doc.bg.h} opacity={doc.bg.opacity} preserveAspectRatio="none" style={{ pointerEvents: doc.bg.locked ? 'none' : 'auto' }} />}
                 {gesorteerd.map(renderObj)}
+                {gesorteerd.map(renderStroom)}
                 {gesorteerd.map(renderNummer)}
                 <g data-ui>
                   {toonGidsen && doc.gidsen?.x.map((v, i) => <g key={'gx' + i}><line x1={v} x2={v} y1={view.y} y2={view.y + vh / view.s} stroke="#00b5d8" strokeWidth={sw} /><line data-gids={`x:${i}`} x1={v} x2={v} y1={view.y} y2={view.y + vh / view.s} stroke="transparent" strokeWidth={8 * sw} style={{ cursor: 'col-resize' }} /></g>)}
@@ -1895,13 +1923,28 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
                   : <>{hekStuks(enkel)} stuks van {String(MATERIAAL[enkel.mat || '']?.stuk).replace('.', ',')} m</>}
                   <select style={{ ...mini, marginTop: 6 }} value={enkel.mat} onChange={e => wijzig([enkel.id], o => ({ ...o, mat: e.target.value }))}>
                     {MATERIALEN.filter(m => m.soort === MATERIAAL[enkel.mat || '']?.soort).map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
-                  </select></div>}
+                  </select>
+                  {enkel.mat === 'stroomkabel' && <>
+                    <select data-veld="kabel" style={{ ...mini, marginTop: 6 }} value={kabelType(enkel).key} onChange={e => wijzig([enkel.id], o => ({ ...o, aansl: e.target.value }))}>{AANSLUITINGEN.map(a => <option key={a.key} value={a.key}>Kabel {t5(a)}</option>)}</select>
+                    <div style={{ fontSize: 11, marginTop: 4, lineHeight: 1.5, color: spanningsval(kabelType(enkel), lengte(enkel.pts || [])) > 5 ? '#c9392e' : '#8b8574' }}>{fmt(lengte(enkel.pts || []))} · spanningsval {kommaNl(spanningsval(kabelType(enkel), lengte(enkel.pts || [])))}% bij vollast{spanningsval(kabelType(enkel), lengte(enkel.pts || [])) > 5 ? ' (boven 5%: kies een zwaardere kabel)' : ''}</div>
+                  </>}</div>}
                 {enkel.kind === 'partner' && <div style={{ fontSize: 10.5, color: '#8b8574', marginTop: 5 }}>Maat komt van de partner. Aanpassen kan in de partnerlijst.</div>}
                 {(enkel.kind === 'poly' || enkel.kind === 'rect' || !!MATERIAAL[enkel.mat || '']?.tent) && <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
                   <label style={{ fontSize: 11, color: '#777162', display: 'flex', gap: 5, alignItems: 'center', cursor: 'pointer' }}><input type="checkbox" checked={!!enkel.publiek} onChange={e => wijzig([enkel.id], o => ({ ...o, publiek: e.target.checked }))} /> Publieksruimte</label>
                   {enkel.publiek && <label style={{ fontSize: 11, color: '#777162', display: 'flex', gap: 4, alignItems: 'center' }}><input style={{ ...mini, width: 52 }} type="number" step={0.5} min={0.5} value={enkel.dichtheid ?? normen.dichtheid} onChange={e => wijzig([enkel.id], o => ({ ...o, dichtheid: Math.max(0.1, parseFloat(e.target.value) || 2.5) }))} /> pers/m²</label>}
                 </div>}
                 {isTent(enkel) && <label title="Hoeveel personen er hooguit tegelijk in deze tent zijn. De check rekent hiermee de uitgangen na (Bbgbop)." style={{ fontSize: 11, color: '#777162', display: 'flex', gap: 6, alignItems: 'center', marginTop: 6 }}>Hoogste bezetting <input style={{ ...mini, width: 64 }} type="number" min={0} step={10} placeholder="0" value={enkel.personen ?? ''} onChange={e => { const v = Math.max(0, Math.round(parseFloat(e.target.value) || 0)); wijzig([enkel.id], o => ({ ...o, personen: v || undefined })) }} /> pers.</label>}
+                {isAggregaat(enkel) && <div style={{ marginTop: 6 }}>
+                  <label style={{ fontSize: 11, color: '#777162', display: 'flex', gap: 6, alignItems: 'center' }}>Vermogen
+                    <select data-veld="kva" style={{ ...mini, flex: 1 }} value={kvaVan(enkel)} onChange={e => wijzig([enkel.id], o => ({ ...o, kva: parseInt(e.target.value) }))}>{KVA.map(v => <option key={v} value={v}>{v} kVA</option>)}</select></label>
+                  <div style={{ fontSize: 11, color: '#8b8574', marginTop: 4, lineHeight: 1.5 }}>{kommaNl(aggKw(kvaVan(enkel)))} kW bij cos φ 0,8 · {Math.round(aggAmpere(kvaVan(enkel)))} A per fase (400 V)</div>
+                </div>}
+                {(enkel.kind === 'materiaal' || enkel.kind === 'partner') && !isAggregaat(enkel) && <div style={{ marginTop: 6 }}>
+                  <label style={{ fontSize: 11, color: '#777162', display: 'flex', gap: 6, alignItems: 'center' }}>Stroom
+                    <select data-veld="aansl" style={{ ...mini, flex: 1 }} value={enkel.aansl || ''} onChange={e => { const a = AANSLUITING[e.target.value]; wijzig([enkel.id], o => a ? { ...o, aansl: a.key, kw: Math.min(o.kw ?? STROOM[o.mat || '']?.kw ?? Math.round(maxKw(a) * 6) / 10, Math.round(maxKw(a) * 10) / 10) } : { ...o, aansl: undefined, kw: undefined }) }}>
+                      <option value="">geen aansluiting</option>{AANSLUITINGEN.map(a => <option key={a.key} value={a.key}>{a.label}</option>)}</select></label>
+                  {enkel.aansl && AANSLUITING[enkel.aansl] && <label title="De afname die je verwacht. Telt mee in de stroombalans bovenin." style={{ fontSize: 11, color: '#777162', display: 'flex', gap: 6, alignItems: 'center', marginTop: 4 }}>Afname <input style={{ ...mini, width: 60 }} type="number" min={0} step={0.5} value={enkel.kw ?? ''} onChange={e => { const v = parseFloat(e.target.value); wijzig([enkel.id], o => ({ ...o, kw: isNaN(v) ? undefined : Math.max(0, v) })) }} /> kW <span style={{ color: (enkel.kw ?? 0) > maxKw(AANSLUITING[enkel.aansl]) + 0.05 ? '#c9392e' : '#a39d8c' }}>max {kommaNl(maxKw(AANSLUITING[enkel.aansl]))}</span></label>}
+                </div>}
                 {enkel.kind === 'materiaal' && <label style={{ fontSize: 11, color: '#777162', display: 'flex', gap: 5, alignItems: 'center', marginTop: 6, cursor: 'pointer' }}><input type="checkbox" checked={!!enkel.toonLabel} onChange={e => wijzig([enkel.id], o => ({ ...o, toonLabel: e.target.checked }))} /> Naam tonen</label>}
                 {enkel.kind === 'text' && <label style={{ fontSize: 11, color: '#777162', display: 'block', marginTop: 4 }}>Lettergrootte (m)
                   <input style={mini} type="number" step={0.1} value={r2(enkel.tekstgrootte || 1)} onChange={e => wijzig([enkel.id], o => ({ ...o, tekstgrootte: Math.max(0.1, parseFloat(e.target.value) || 1) }))} /></label>}
@@ -2149,6 +2192,20 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
                       ))}
                     </div>
                   })}
+                  {extra.length > 0 && <><div style={sectie}>Toebehoren</div>{extra.map(x => <div key={x.label} style={{ display: 'flex', gap: 6, padding: '3px 0', fontSize: 12.5, color: 'var(--pg-inkt)', borderBottom: '1px solid #f3eee2' }}><span style={{ flex: 1 }}>{x.label}</span><b>{x.aantal}</b></div>)}</>}
+                  {(stroom.aggregaten > 0 || stroom.verbruikers > 0 || stroom.kabels.length > 0) && <div data-blok="stroomplan">
+                    <div style={sectie}>Stroomplan</div>
+                    {(() => {
+                      const r = (l: string, v: string, sub?: string) => <div key={l} style={{ display: 'flex', alignItems: 'baseline', gap: 6, padding: '3px 0', fontSize: 12.5, color: 'var(--pg-inkt)', borderBottom: '1px solid #f3eee2' }}><span style={{ flex: 1 }}>{l}{sub && <span style={{ display: 'block', fontSize: 10.5, color: '#8b8574' }}>{sub}</span>}</span><b style={{ whiteSpace: 'nowrap' }}>{v}</b></div>
+                      return [
+                        ...stroom.perKva.map(a => r(`Aggregaat ${a.kva} kVA`, `${a.n}×`, `${kommaNl(aggKw(a.kva))} kW · ${Math.round(aggAmpere(a.kva))} A per fase`)),
+                        ...stroom.perType.map(t => r(`Aansluiting ${t.a.label}`, `${t.n}×`)),
+                        ...stroom.kabels.map(k => r(`Kabel ${t5(k.a)}`, `${k.stuks}× 25 m`, `${Math.round(k.meter)} m getekend · spanningsval ${kommaNl(spanningsval(k.a, k.langste))}% op de langste`)),
+                        (stroom.verbruikers > 0 || stroom.aggregaten > 0) && r('Gevraagd vermogen', `${kommaNl(stroom.gevraagd)} kW`, stroom.aggregaten ? `van ${kommaNl(stroom.beschikbaar)} kW opgesteld${stroom.belasting != null ? ` · belasting ${Math.round(stroom.belasting * 100)}%` : ''}` : 'nog geen aggregaat op de tekening'),
+                        stroom.dieselPerUur > 0 && r('Diesel (richtwaarde)', `${kommaNl(stroom.dieselPerUur)} l/uur`, '0,3 liter per kWh'),
+                      ]
+                    })()}
+                  </div>}
                   {pakketTelling.length > 0 && <><div style={sectie}>{adapter.deelnemerLabel}</div>{pakketTelling.map(p => <div key={p.maat.pakket} style={{ display: 'flex', gap: 6, padding: '3px 0', fontSize: 12.5, color: 'var(--pg-inkt)', borderBottom: '1px solid #f3eee2' }}><span style={{ width: 10, height: 10, borderRadius: 2, background: p.maat.kleur, marginTop: 3 }} /><span style={{ flex: 1 }}>{p.maat.label}</span><b>{p.n}×</b></div>)}</>}
                   {(telling.length > 0 || pakketTelling.length > 0) && <button style={{ ...klein, marginTop: 12 }} onClick={csv}>Download materiaallijst (CSV)</button>}
                 </>}

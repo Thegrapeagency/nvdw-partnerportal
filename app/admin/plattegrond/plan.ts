@@ -9,6 +9,7 @@ import { STANDAARD_NORMEN } from './types'
 import { MATERIAAL } from './materialen'
 import { lengte, oppervlak, fmt, r2 } from './geo'
 import { isTent, kengetallen, type Check } from './controle'
+import { stroomBalans } from './techniek'
 
 export type PlanWaarde = string | string[][]
 export type Plan = Record<string, PlanWaarde>
@@ -52,6 +53,7 @@ export function feitenVan(doc: Doc, partnerById: Record<string, PartnerRij>, naa
     bouwhek: meters('bouwhek'), dranghek: meters('dranghek'), schrikhek: meters('schrikhek'),
     deelnemers: deelnemers.length, bars: aantal('bar') + deelnemers.filter(o => !['food', 'los', 'stand', 'restaurant'].includes(partnerById[o.partnerId || '']?.type || 'los')).length,
     barM: kg.barM,
+    stroom: stroomBalans(doc),
   }
 }
 
@@ -98,7 +100,7 @@ export const HOOFDSTUKKEN: Hoofdstuk[] = [
         ...rij('Podia en tribunes', (f.podia + f.tribunes > 0) && [f.podia && stuks(f.podia, 'podium', 'podia'), f.tribunes && stuks(f.tribunes, 'tribune', 'tribunes')].filter(Boolean).join(', ')),
         ...rij('Standhouders en bars', (f.deelnemers + f.bars + f.food > 0) && [f.deelnemers && stuks(f.deelnemers, 'stand', 'stands'), f.barM > 0 && `${fmt(f.barM)} bar`, f.food && stuks(f.food, 'foodstand', 'foodstands')].filter(Boolean).join(', ')),
         ...rij('Hekwerk', (f.bouwhek + f.dranghek > 0) && [f.bouwhek > 0 && `${fmt(f.bouwhek)} bouwhek`, f.dranghek > 0 && `${fmt(f.dranghek)} dranghek`].filter(Boolean).join(', ')),
-        ...rij('Stroom', f.aggregaten > 0 && stuks(f.aggregaten, 'aggregaat', 'aggregaten')),
+        ...rij('Stroom', f.aggregaten > 0 && `${stuks(f.aggregaten, 'aggregaat', 'aggregaten')}, samen ${f.stroom.kva} kVA (${nl(Math.round(f.stroom.beschikbaar))} kW)${f.stroom.verbruikers ? `. Gevraagd vermogen ${nl(Math.round(f.stroom.gevraagd * 10) / 10)} kW` : ''}`),
       ] },
     ],
     velden: [

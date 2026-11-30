@@ -91,9 +91,10 @@ const I = {
 export const MATERIALEN: Materiaal[] = [
   // Stroom & techniek
   { brand: true, key: 'aggregaat', label: 'Aggregaat', cat: 'Stroom & techniek', w: 3, h: 1.2, kleur: '#d69e2e', icoon: I.aggregaat },
-  { brand: true, key: 'aggregaat_groot', label: 'Aggregaat groot (100 kVA+)', cat: 'Stroom & techniek', w: 4.5, h: 1.6, kleur: '#d69e2e', icoon: I.aggregaat },
-  { key: 'stroom', label: 'Stroomkast', cat: 'Stroom & techniek', w: 1, h: 0.6, kleur: '#d69e2e', icoon: I.stroomkast },
+  { brand: true, key: 'aggregaat_groot', label: 'Aggregaat groot', cat: 'Stroom & techniek', w: 4.5, h: 1.6, kleur: '#d69e2e', icoon: I.aggregaat },
+  { key: 'stroom', label: 'Verdeelkast', cat: 'Stroom & techniek', w: 1, h: 0.6, kleur: '#d69e2e', icoon: I.stroomkast },
   { key: 'kabelbrug', label: 'Kabelbrug', cat: 'Stroom & techniek', w: 0.9, h: 0.6, kleur: '#b7791f', icoon: I.kabel, soort: 'lijn', stuk: 0.9, breedte: 0.6 },
+  { key: 'stroomkabel', label: 'Stroomkabel', cat: 'Stroom & techniek', w: 25, h: 0.15, kleur: '#c2185b', icoon: I.bolt, soort: 'lijn', stuk: 25, breedte: 0.15 },
   { key: 'lichtmast', label: 'Lichtmast', cat: 'Stroom & techniek', w: 1.2, h: 1.2, kleur: '#d69e2e', icoon: I.lichtmast },
   { key: 'speaker', label: 'Speaker', cat: 'Stroom & techniek', w: 0.6, h: 0.6, kleur: '#3a2a52', icoon: I.speaker },
   { key: 'dj', label: 'DJ-booth', cat: 'Stroom & techniek', w: 2.5, h: 1.2, kleur: '#3a2a52', icoon: I.dj },
@@ -214,7 +215,7 @@ const STIJL: Record<string, Stijl> = {
 }
 export const stijlVan = (m?: Materiaal): Stijl => (m && STIJL[m.key]) || { s: 'vorm', vul: m?.kleur || '#999999' }
 // Kleur van lijnmaterialen zoals op een eventplot
-export const LIJNKLEUR: Record<string, string> = { bouwhek: '#111111', dranghek: '#e8730c', schrikhek: '#d9221c', kabelbrug: '#f2c200', rijplaat: '#b3b3b3', looppad: '#cfc3a4' }
+export const LIJNKLEUR: Record<string, string> = { bouwhek: '#111111', dranghek: '#e8730c', schrikhek: '#d9221c', kabelbrug: '#f2c200', stroomkabel: '#c2185b', rijplaat: '#b3b3b3', looppad: '#cfc3a4' }
 export const leesbaarOp = (hex: string) => { const h = hex.replace('#', ''); const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16); return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#111111' : '#ffffff' }
 // Symbool van een materiaal als SVG-inhoud in een vak van 24 x 24 (voor legenda en lijst)
 export function symboolSvg(m: Materiaal): string {
@@ -223,6 +224,7 @@ export function symboolSvg(m: Materiaal): string {
     const k = LIJNKLEUR[m.key] || m.kleur
     if (m.key === 'bouwhek') return `<path d="M1 12h22" stroke="${k}" stroke-width="1.6"/><rect x="0" y="10" width="4" height="4" fill="#555"/><rect x="10" y="10" width="4" height="4" fill="#555"/><rect x="20" y="10" width="4" height="4" fill="#555"/>`
     if (m.key === 'dranghek' || m.key === 'schrikhek') return `<path d="M2 12h20M2 8v8M12 8v8M22 8v8" stroke="${k}" stroke-width="1.8" fill="none"/>`
+    if (m.key === 'stroomkabel') return `<path d="M1 12h22" stroke="${k}" stroke-width="2.2"/><path d="M13.5 4l-5 8h4l-2 8 6-10h-4z" fill="#fff" stroke="${k}" stroke-width="1.2" stroke-linejoin="round"/>`
     if (m.key === 'kabelbrug') return `<rect x="1" y="8" width="22" height="8" fill="${k}" stroke="#111" stroke-width="0.8"/><path d="M6 8v8M12 8v8M18 8v8" stroke="#111" stroke-width="1.6"/>`
     return `<rect x="1" y="6" width="22" height="12" fill="${k}" stroke="#555" stroke-width="0.8"/><path d="M8.3 6v12M15.6 6v12" stroke="#555" stroke-width="0.8"/>`
   }

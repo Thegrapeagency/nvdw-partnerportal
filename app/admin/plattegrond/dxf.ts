@@ -8,6 +8,7 @@
 import type { Obj, Pt, Laag } from './types'
 import { MATERIAAL, stijlVan } from './materialen'
 import { hoeken, lengte, fmt, r2 } from './geo'
+import { stroomLabel, kabelType } from './techniek'
 
 // AutoCAD-kleurindex per vaklaag
 const KLEUR: Record<string, number> = { locatie: 8, constructies: 5, afzetting: 7, stroom: 2, facilitair: 4, horeca: 30, publiek: 6, veiligheid: 1, partners: 3, teksten: 7 }
@@ -65,7 +66,7 @@ export function maakDxf(objs: Obj[], lagen: Laag[], naamVan: (o: Obj) => string)
           return [p[0] + (sx / sl) * half * k * kant, p[1] + (sy / sl) * half * k * kant] as Pt
         }), false)
       }
-      const naam = o.label || (o.kind === 'hek' ? m?.label : '') || ''
+      const naam = o.label || (o.mat === 'stroomkabel' ? `Kabel ${kabelType(o).a} A` : o.kind === 'hek' ? m?.label : '') || ''
       if (naam && pts.length > 1) {
         const i = Math.floor((pts.length - 1) / 2), a = pts[i], b = pts[i + 1]
         let hoek = -Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI; if (hoek > 90) hoek -= 180; if (hoek < -90) hoek += 180
@@ -104,6 +105,7 @@ export function maakDxf(objs: Obj[], lagen: Laag[], naamVan: (o: Obj) => string)
       const st = stijlVan(m)
       s = (o.label || (m?.tent ? `${m.tent.kort} ${m.rond ? 'D' + nlm(o.w) : nlm(o.w) + 'x' + nlm(o.h)}` : st.tekst) || m?.label || '') + (m?.uitgang ? ` ${fmt(Math.max(o.w, o.h))}` : '') + (o.personen && m?.tent ? ` - max ${o.personen} pers.` : '')
     } else s = o.label || ''
+    if (stroomLabel(o)) s = (s ? s + ' ' : '') + stroomLabel(o)
     if (!s) continue
     // Tekst langs de lange zijde; bij kleine pictogrammen eronder
     const staand = o.h > o.w * 1.3, b = staand ? o.h : o.w, d = staand ? o.w : o.h
