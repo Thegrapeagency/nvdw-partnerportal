@@ -17,6 +17,8 @@ import type { Pt, Kind, Obj, Laag, Bg, Doc, Meta, PartnerRij, Maat, Adapter } fr
 import { STANDAARD_NORMEN } from './types'
 import { r2, fmt, isBlok, hoeken, bbox, overlapt, draaiPunt, lengte, hekStuks, oppervlak, puntInPoly, afstandTotLijn, haaks } from './geo'
 import { kaartTegels, zoekAdres, type Adres } from './kaart'
+import { haalHoogte, hoogteOp, hoogteBeeld, bereik, napTekst, KLEUREN as HOOGTEKLEUREN, type Hoogte, type Gebied as HGebied } from './hoogte'
+import Terrein3D from './Terrein3D'
 import { maakDxf } from './dxf'
 import { feitenVan, planInhoud, planPdf, type Plan } from './plan'
 import PlanDialoog from './PlanDialoog'
@@ -87,6 +89,10 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
   const [draaiInvoer, setDraaiInvoer] = useState('45')
   const [meerOpen, setMeerOpen] = useState(false)
   const [planOpen, setPlanOpen] = useState(false)
+  // hoogte van het terrein (AHN): kaartlaag met de hoogte onder de muis, en het 3D-beeld
+  const [hoogteAan, setHoogteAan] = useState(false)
+  const [hoogte, setHoogte] = useState<{ data: Hoogte; url: string; bereik: [number, number] } | null>(null)
+  const [drieD, setDrieD] = useState<HGebied | null>(null)
   const [tentDlg, setTentDlg] = useState<{ key: string; w: string; h: string; op?: Pt; publiek: boolean } | null>(null)
   const [toonHulp, setToonHulp] = useState(false)
   const [maat, setMaatSvg] = useState({ w: 1000, h: 700 })
@@ -484,7 +490,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
     const k = (e: KeyboardEvent) => {
       setAlt(e.altKey)
       const t = e.target as HTMLElement
-      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || tekstEdit || verplaatsDlg || metaDlg || exportDlg || tentDlg || planOpen) return
+      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || tekstEdit || verplaatsDlg || metaDlg || exportDlg || tentDlg || planOpen || drieD) return
       const cmd = e.metaKey || e.ctrlKey, key = e.key.toLowerCase(), code = e.code
       if (e.key === ' ') { spatie.current = true; e.preventDefault(); return }
       if (cmd) {
@@ -958,6 +964,33 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
   const tegels = useMemo(() => doc.kaart && doc.kaart.zichtbaar
     ? kaartTegels(doc.kaart, { x1: view.x, y1: view.y, x2: view.x + maat.w / view.s, y2: view.y + maat.h / view.s }, view.s * 1.5)
     : [], [doc.kaart, view, maat])
+  // Hoogtekaart ophalen voor wat in beeld is; opnieuw zodra je buiten het opgehaalde gebied komt
+  useEffect(() => {
+    if (!hoogteAan || !doc.kaart || !maat.w) return
+    const g = { x1: view.x, y1: view.y, x2: view.x + maat.w / view.s, y2: view.y + maat.h / view.s }, h = hoogte?.data
+    if (h && g.x1 >= h.x1 && g.y1 >= h.y1 && g.x2 <= h.x2 && g.y2 <= h.y2 && (h.x2 - h.x1) < (g.x2 - g.x1) * 4) return
+    if (g.x2 - g.x1 > 2500 || g.y2 - g.y1 > 2500) { flash('Zoom verder in voor de hoogtekaart.'); return }
+    const rd = doc.kaart.rd
+    let weg = false
+    const t = setTimeout(async () => {
+      const mx = (g.x2 - g.x1) * 0.25, my = (g.y2 - g.y1) * 0.25
+      try { const data = await haalHoogte(rd, { x1: g.x1 - mx, y1: g.y1 - my, x2: g.x2 + mx, y2: g.y2 + my }, 'dtm', 420); if (!weg) setHoogte({ data, url: hoogteBeeld(data), bereik: bereik(data) }) }
+      catch (e) { if (!weg) { flash((e as Error).message); setHoogteAan(false) } }
+    }, 500)
+    return () => { weg = true; clearTimeout(t) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hoogteAan, view, maat, doc.kaart?.rd[0], doc.kaart?.rd[1]])
+  const open3D = () => {
+    if (!doc.kaart) { flash('Zoek eerst de locatie op, dan weet ik waar het terrein ligt.'); setZijTab('locatie'); return }
+    const pts = doc.objs.filter(o => zichtbaar(o) && o.kind !== 'legenda').flatMap(hoeken)
+    let g: HGebied
+    if (pts.length > 1) { const b = bbox(pts), r = Math.max(40, (b.x2 - b.x1) * 0.35, (b.y2 - b.y1) * 0.35); g = { x1: b.x1 - r, y1: b.y1 - r, x2: b.x2 + r, y2: b.y2 + r } }
+    else g = { x1: view.x, y1: view.y, x2: view.x + maat.w / view.s, y2: view.y + maat.h / view.s }
+    // hooguit 900 m per zijde, anders wordt het te grof
+    const cx = (g.x1 + g.x2) / 2, cy = (g.y1 + g.y2) / 2, hb = Math.min(450, (g.x2 - g.x1) / 2), hd = Math.min(450, (g.y2 - g.y1) / 2)
+    setDrieD({ x1: cx - hb, y1: cy - hd, x2: cx + hb, y2: cy + hd })
+  }
+  const hoogteMuis = hoogteAan && hoogte ? hoogteOp(hoogte.data, muis[0], muis[1]) : null
   const zoomNaar = (ids: string[]) => {
     const os = doc.objs.filter(o => ids.includes(o.id)); if (!os.length || !svgRef.current) return
     const b = bbox(os.flatMap(hoeken)), r = svgRef.current.getBoundingClientRect()
@@ -1567,6 +1600,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
           {huidigId && <>
             <button style={{ ...AS.btnSm, padding: '7px 12px' }} onClick={() => setMetaDlg({ ...meta, evenement: meta.evenement || naam })} title="Naam, locatie, datum en bezoekers van het evenement">Gegevens</button>
             <button style={{ ...AS.btnSm, padding: '7px 12px' }} onClick={() => setPlanOpen(true)} title="Veiligheidsplan dat de gegevens uit de tekening overneemt">Veiligheidsplan</button>
+            <button style={{ ...AS.btnSm, padding: '7px 12px' }} onClick={open3D} title="Het terrein in 3D: hoogtemodel met de luchtfoto en alles wat je getekend hebt">3D</button>
             <button style={{ ...AS.btn, marginTop: 0, padding: '8px 15px', display: 'flex', alignItems: 'center', gap: 7 }} onClick={() => setExportDlg({ papier: 'A3', schaal: 'auto', titel: 'Situatietekening', vakken: true })} title="Tekenblad op schaal met legenda, noordpijl en titelblok">{ik('<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>')}PDF voor gemeente</button>
             <div style={{ position: 'relative' }}>
               <button style={{ ...AS.btnSm, padding: '7px 11px' }} onClick={() => setMeerOpen(v => !v)} title="Meer: kopie, hernoemen, exporteren, verwijderen">Meer ▾</button>
@@ -1588,6 +1622,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
         </div>
       </div>
 
+      {drieD && doc.kaart && <Terrein3D rd={doc.kaart.rd} gebied={drieD} objs={doc.objs.filter(o => zichtbaar(o) && o.kind !== 'legenda')} kleurVan={kleurVan} sluit={() => setDrieD(null)} />}
       {planOpen && <PlanDialoog plan={doc.plan || {}} zet={pl => setDoc(d => ({ ...d, plan: pl }), false)} feiten={feitenVan({ ...doc, meta: { ...meta, evenement: meta.evenement || naam } }, partnerById, naamVan)} openPunten={checkActies} maakPdf={exporteerPlan} sluit={() => setPlanOpen(false)} />}
             {metaDlg && (
               <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,20,0.32)', backdropFilter: 'blur(2px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }} onPointerDown={e => { if (e.target === e.currentTarget && !metaDlg.nieuw) setMetaDlg(null) }}>
@@ -1765,6 +1800,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
               <rect width="100%" height="100%" fill="url(#r-groot)" />
               <g id="tekening" transform={`scale(${view.s}) translate(${-view.x} ${-view.y})`}>
                 <g id="kaartlaag" opacity={doc.kaart?.opacity ?? 1} style={{ pointerEvents: 'none' }}>{tegels.map(t => <image key={t.href} href={t.href} x={t.x} y={t.y} width={t.s * 1.002} height={t.s * 1.002} />)}</g>
+                {hoogteAan && hoogte && <image id="hoogtelaag" href={hoogte.url} x={hoogte.data.x1} y={hoogte.data.y1} width={hoogte.data.x2 - hoogte.data.x1} height={hoogte.data.y2 - hoogte.data.y1} preserveAspectRatio="none" opacity={0.72} style={{ pointerEvents: 'none', imageRendering: 'auto' }} />}
                 {doc.bg && <image data-bg="1" href={doc.bg.src} x={doc.bg.x} y={doc.bg.y} width={doc.bg.w} height={doc.bg.h} opacity={doc.bg.opacity} preserveAspectRatio="none" style={{ pointerEvents: doc.bg.locked ? 'none' : 'auto' }} />}
                 {gesorteerd.map(renderObj)}
                 {gesorteerd.map(renderStroom)}
@@ -1870,7 +1906,8 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
                 <div style={{ width: grootStap * view.s, height: 6, borderLeft: '2px solid var(--pg-inkt)', borderRight: '2px solid var(--pg-inkt)', borderBottom: '2px solid var(--pg-inkt)' }} />
                 <div style={{ textAlign: 'center', marginTop: 2 }}>{String(grootStap).replace('.', ',')} m</div>
               </div>
-              <span style={{ background: 'rgba(255,255,255,0.85)', padding: '2px 6px', borderRadius: 5 }}>x {r2(muis[0])} · y {r2(muis[1])} m</span>
+              <span style={{ background: 'rgba(255,255,255,0.85)', padding: '2px 6px', borderRadius: 5 }}>x {r2(muis[0])} · y {r2(muis[1])} m{hoogteMuis != null && <b style={{ color: 'var(--pg-inkt)' }}> · maaiveld {napTekst(hoogteMuis)}</b>}</span>
+              {hoogteAan && hoogte && <span data-blok="hoogtelegenda" style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'rgba(255,255,255,0.9)', padding: '2px 7px', borderRadius: 5 }}>{napTekst(hoogte.bereik[0]).replace(' m NAP', '')}<span style={{ width: 90, height: 8, borderRadius: 2, background: `linear-gradient(90deg, ${HOOGTEKLEUREN.map(k => `rgb(${k.join(',')})`).join(',')})` }} />{napTekst(hoogte.bereik[1])}</span>}
             </div>
             <div style={{ position: 'absolute', right: 10, bottom: 10, display: 'flex', gap: 3, background: 'rgba(255,255,255,0.96)', borderRadius: 11, padding: 4, border: '1px solid rgba(0,0,0,0.07)', boxShadow: '0 3px 12px rgba(0,0,0,0.08)', alignItems: 'center' }}>
               <button style={{ ...klein, border: 'none' }} onClick={() => zoomOp(1 / 1.3)} title="⌘-">−</button>
@@ -1882,6 +1919,7 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
               {schakel('Magnetisch', snap, setSnap, 'Objecten klikken vast op het raster en op elkaar')}
               {schakel('Hulplijnen', slim, setSlim, 'Slimme hulplijnen bij uitlijnen (⌘U)')}
               {schakel('Maten', toonMaten, setToonMaten, 'Maten van objecten tonen')}
+              {doc.kaart && schakel('Hoogte', hoogteAan, setHoogteAan, 'Hoogtekaart van het maaiveld (AHN). Onderin lees je de hoogte onder de muis af.')}
               {schakel('Linialen', linialen, setLinialen, 'Linialen langs de rand, sleep er hulplijnen uit (⌘R)')}
               <label style={{ display: 'flex', gap: 5, alignItems: 'center', color: '#8b8574', paddingLeft: 6, borderLeft: '1px solid rgba(0,0,0,0.1)' }}>Raster
                 <select value={raster} onChange={e => setRaster(parseFloat(e.target.value))} style={{ fontSize: 11.5, border: '1px solid #e3dcc9', borderRadius: 6, padding: '2px 3px', fontFamily: 'var(--pg-sans)', color: 'var(--pg-inkt)', background: '#fff' }}>
@@ -2132,6 +2170,11 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
                       <label style={{ fontSize: 11, color: '#777162', display: 'flex', gap: 5, alignItems: 'center', cursor: 'pointer' }}><input type="checkbox" checked={doc.kaart.zichtbaar} onChange={e => setDoc(d => d.kaart ? { ...d, kaart: { ...d.kaart, zichtbaar: e.target.checked } } : d)} /> Tonen</label>
                       <button style={{ ...klein, border: 'none', color: '#999' }} onClick={() => { if (confirm('Kaartondergrond verwijderen? Je tekening blijft staan.')) setDoc(d => ({ ...d, kaart: null })) }}>Verwijder kaart</button>
                     </div>
+                    <div style={{ display: 'flex', gap: 4, marginTop: 8 }}>
+                      <button style={{ ...klein, flex: 1, ...(hoogteAan ? { background: 'var(--pg-inkt)', color: 'var(--pg-papier)', border: '1px solid var(--pg-inkt)' } : {}) }} onClick={() => setHoogteAan(v => !v)}>Hoogtekaart (AHN)</button>
+                      <button style={{ ...klein, flex: 1 }} onClick={open3D}>Terrein in 3D</button>
+                    </div>
+                    {hoogteAan && hoogte && <div style={{ fontSize: 11, color: '#777162', marginTop: 5, lineHeight: 1.5 }}>Maaiveld in beeld: {napTekst(hoogte.data.min)} tot {napTekst(hoogte.data.max)}. Beweeg de muis over de tekening voor de hoogte op dat punt.</div>}
                     <div style={{ fontSize: 10.5, color: '#a39d8c', marginTop: 6, lineHeight: 1.5 }}>Officiële kaart van de overheid (PDOK). Staat vanzelf op schaal en het noorden is boven. De BGT is de kaart waar de gemeente zelf mee werkt.</div>
                   </> : <div style={{ fontSize: 11.5, color: '#8b8574', marginTop: 6, lineHeight: 1.5 }}>Je krijgt de luchtfoto of de officiële kaart van het terrein eronder, direct op schaal. Kalibreren hoeft niet.</div>}
 
