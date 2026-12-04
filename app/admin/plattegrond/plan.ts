@@ -38,7 +38,7 @@ export function feitenVan(doc: Doc, partnerById: Record<string, PartnerRij>, naa
     evenement: m.evenement || '', locatie: m.locatie || '', datum: datumNl(m.datum), organisator: m.organisator || '', versie: m.versie || '',
     bez: m.bezoekers || 0, normen: n, kg,
     publiekM2: zones.reduce((s, o) => s + oppervlak(o), 0),
-    tenten, uitgangen, uitgangM: kg.uitgangM, uitgangCap: Math.floor(kg.uitgangM * n.uitgangPm),
+    tenten, uitgangen, uitgangM: kg.uitgangM, uitgangCap: kg.uitgangCap,
     podia: aantal('podium'), tribunes: aantal('tribune'),
     route: { aantal: routes.length, lengte: routes.reduce((s, o) => s + lengte(o.pts || []), 0), breedte: routes.length ? Math.min(...routes.map(o => o.dik ?? MATERIAAL.calamiteitenroute.breedte ?? 0)) : 0 },
     brandweeringang: aantal('brandweeringang'), opstelplaats: aantal('opstelplaats'),
@@ -112,7 +112,7 @@ export const HOOFDSTUKKEN: Hoofdstuk[] = [
   {
     id: 'toegang', titel: 'Toegang, beveiliging en publiek',
     feiten: f => [
-      ...(f.uitgangen.length ? [{ t: 'tabel' as const, titel: 'Uitgangen', kop: ['Uitgang', 'Breedte'], breedtes: [0.7, 0.3], rijen: [...f.uitgangen.map(u => [u.naam, fmt(u.breedte)]), ['Samen', `${fmt(f.uitgangM)}, goed voor ${nl(f.uitgangCap)} personen bij ${f.normen.uitgangPm} per meter`]] }] : []),
+      ...(f.uitgangen.length ? [{ t: 'tabel' as const, titel: 'Uitgangen', kop: ['Uitgang', 'Breedte'], breedtes: [0.7, 0.3], rijen: [...f.uitgangen.map(u => [u.naam, fmt(u.breedte)]), ['Samen', `${fmt(f.uitgangM)}, goed voor ${nl(f.uitgangCap)} personen (Bbgbop art. 3.35)`]] }] : []),
       { t: 'tabel', kop: ['Op de tekening', ''], breedtes: [0.36, 0.64], rijen: [
         ...rij('Ingangen en kassa', (f.ingangen + f.kassas > 0) && [f.ingangen && stuks(f.ingangen, 'ingang', 'ingangen'), f.kassas && stuks(f.kassas, 'kassa of scanpunt', 'kassa\'s of scanpunten')].filter(Boolean).join(', ')),
         ...rij('Beveiligingsposten', f.beveiliging > 0 && String(f.beveiliging)),

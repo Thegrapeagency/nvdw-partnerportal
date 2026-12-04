@@ -24,6 +24,8 @@ export type Obj = {
   publiek?: boolean    // vlak telt mee als publieksruimte
   dichtheid?: number   // personen per m2
   personen?: number    // tent: hoogste bezetting (Bbgbop art. 2.3)
+  deur?: 'open' | 'enkel' | 'dubbel' // uitgang: soort doorgang (Bbgbop art. 3.35)
+  zit?: 'vast' | 'los'  // tent: zittend publiek, stoelen gekoppeld of los (Bbgbop art. 5.17)
   kva?: number         // aggregaat: vermogen
   aansl?: string       // stroomaansluiting (zie techniek.ts); bij een stroomkabel het type kabel
   kw?: number          // verwachte afname in kW
