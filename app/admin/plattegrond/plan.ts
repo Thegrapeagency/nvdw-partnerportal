@@ -8,7 +8,7 @@ import type { Doc, Obj, PartnerRij } from './types'
 import { STANDAARD_NORMEN } from './types'
 import { MATERIAAL } from './materialen'
 import { lengte, oppervlak, fmt, r2 } from './geo'
-import { isTent, kengetallen, type Check } from './controle'
+import { isTent, kengetallen, uitgangGroepen, type Check } from './controle'
 import { stroomBalans } from './techniek'
 
 export type PlanWaarde = string | string[][]
@@ -28,16 +28,15 @@ export function feitenVan(doc: Doc, partnerById: Record<string, PartnerRij>, naa
   const aantal = (...keys: string[]) => mats.filter(o => keys.includes(o.mat || '')).length
   const meters = (...keys: string[]) => objs.filter(o => o.kind === 'hek' && keys.includes(o.mat || '')).reduce((s, o) => s + lengte(o.pts || []), 0)
   const kg = kengetallen(doc, partnerById)
-  const zones = objs.filter(o => o.publiek)
   const tenten = mats.filter(isTent).map(o => ({ naam: o.label || MATERIAAL[o.mat || '']?.label || 'Tent', maat: MATERIAAL[o.mat || '']?.rond ? `rond ${nl(o.w)} m` : `${nl(o.w)} x ${nl(o.h)} m`, opp: oppervlak(o), personen: o.personen || 0 }))
-  const uitgangen = mats.filter(o => MATERIAAL[o.mat || '']?.uitgang).map(o => ({ naam: (o.nr ? o.nr + ' ' : '') + naamVan(o), breedte: Math.max(o.w, o.h) }))
+  const uitgangen = uitgangGroepen(mats.filter(o => MATERIAAL[o.mat || '']?.uitgang)).map(g => ({ naam: (g[0].nr ? g[0].nr + ' ' : '') + naamVan(g[0]), breedte: g.reduce((s, o) => s + Math.max(o.w, o.h), 0) }))
   const routes = objs.filter(o => o.kind === 'hek' && o.mat === 'calamiteitenroute')
   const deelnemers = objs.filter(o => o.kind === 'partner')
   const food = deelnemers.filter(o => partnerById[o.partnerId || '']?.type === 'food').length + aantal('bakkraam')
   return {
     evenement: m.evenement || '', locatie: m.locatie || '', datum: datumNl(m.datum), organisator: m.organisator || '', versie: m.versie || '',
     bez: m.bezoekers || 0, normen: n, kg,
-    publiekM2: zones.reduce((s, o) => s + oppervlak(o), 0),
+    publiekM2: kg.publiekM2, terrein: kg.terrein, ontruimTijd: kg.ontruimTijd,
     tenten, uitgangen, uitgangM: kg.uitgangM, uitgangCap: kg.uitgangCap,
     podia: aantal('podium'), tribunes: aantal('tribune'),
     route: { aantal: routes.length, lengte: routes.reduce((s, o) => s + lengte(o.pts || []), 0), breedte: routes.length ? Math.min(...routes.map(o => o.dik ?? MATERIAAL.calamiteitenroute.breedte ?? 0)) : 0 },
@@ -70,7 +69,7 @@ export const HOOFDSTUKKEN: Hoofdstuk[] = [
     feiten: f => [{ t: 'tabel', kop: ['Gegevens', ''], breedtes: [0.36, 0.64], rijen: [
       ...rij('Naam', f.evenement), ...rij('Locatie', f.locatie), ...rij('Datum (eerste dag)', f.datum), ...rij('Organisator', f.organisator),
       ...rij('Bezoekers tegelijk aanwezig', f.bez && nl(f.bez)),
-      ...rij('Publieksruimte', f.publiekM2 > 0 && `${nl(Math.round(f.publiekM2))} m², goed voor hooguit ${nl(f.kg.capaciteit || 0)} personen`),
+      ...rij('Publieksruimte', f.publiekM2 > 0 && `${nl(Math.round(f.publiekM2))} m², goed voor hooguit ${nl(f.kg.capaciteit || 0)} personen${f.terrein ? ` (terrein binnen de hekken ${nl(Math.round(f.terrein.bruto))} m², min ${nl(Math.round(f.terrein.aftrek))} m² bars, kramen, podia en afgezette delen)` : ''}`),
     ] }],
     velden: [
       { id: 'omschrijving', label: 'Omschrijving van het evenement', soort: 'lang', hulp: 'Wat is het, wat gebeurt er, wat is het programma in grote lijnen.' },
@@ -112,7 +111,7 @@ export const HOOFDSTUKKEN: Hoofdstuk[] = [
   {
     id: 'toegang', titel: 'Toegang, beveiliging en publiek',
     feiten: f => [
-      ...(f.uitgangen.length ? [{ t: 'tabel' as const, titel: 'Uitgangen', kop: ['Uitgang', 'Breedte'], breedtes: [0.7, 0.3], rijen: [...f.uitgangen.map(u => [u.naam, fmt(u.breedte)]), ['Samen', `${fmt(f.uitgangM)}, goed voor ${nl(f.uitgangCap)} personen (Bbgbop art. 3.35)`]] }] : []),
+      ...(f.uitgangen.length ? [{ t: 'tabel' as const, titel: 'Uitgangen', kop: ['Uitgang', 'Breedte'], breedtes: [0.7, 0.3], rijen: [...f.uitgangen.map(u => [u.naam, fmt(u.breedte)]), ['Samen', `${fmt(f.uitgangM)}, goed voor ${nl(f.uitgangCap)} personen per minuut (Bbgbop art. 3.35)`], ...(f.ontruimTijd ? [['Ontruimingstijd terrein', `${String(Math.round(f.ontruimTijd * 10) / 10).replace('.', ',')} min bij ${nl(f.bez)} bezoekers`]] : [])] }] : []),
       { t: 'tabel', kop: ['Op de tekening', ''], breedtes: [0.36, 0.64], rijen: [
         ...rij('Ingangen en kassa', (f.ingangen + f.kassas > 0) && [f.ingangen && stuks(f.ingangen, 'ingang', 'ingangen'), f.kassas && stuks(f.kassas, 'kassa of scanpunt', 'kassa\'s of scanpunten')].filter(Boolean).join(', ')),
         ...rij('Beveiligingsposten', f.beveiliging > 0 && String(f.beveiliging)),

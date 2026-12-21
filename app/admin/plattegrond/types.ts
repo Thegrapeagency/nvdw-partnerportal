@@ -41,8 +41,8 @@ export type Meta = {
   tekenaar?: string; versie?: string
   noordHoek?: number | null // graden, alleen zonder kaartondergrond
 }
-export type Normen = { calBreedte: number; uitgangPm: number; uitgangMin: number; toiletPer: number; ehboPer: number; blusAfstand: number; dichtheid: number; barPer: number }
-export const STANDAARD_NORMEN: Normen = { calBreedte: 3.5, uitgangPm: 90, uitgangMin: 0.85, toiletPer: 150, ehboPer: 1000, blusAfstand: 5, dichtheid: 2.5, barPer: 100 }
+export type Normen = { calBreedte: number; uitgangPm: number; uitgangMin: number; toiletPer: number; ehboPer: number; blusAfstand: number; dichtheid: number; barPer: number; ontruimMin: number }
+export const STANDAARD_NORMEN: Normen = { calBreedte: 3.5, uitgangPm: 90, uitgangMin: 0.85, toiletPer: 150, ehboPer: 1000, blusAfstand: 5, dichtheid: 2.5, barPer: 100, ontruimMin: 1 }
 export type PartnerRij = { id: string; naam: string; bedrijfsnaam: string | null; pakket: string; type: string; stand_breedte_m: number | null; stand_diepte_m: number | null; barlocatie?: string | null }
 export type Maat = { pakket: string; label: string; breedte_m: number; diepte_m: number; kleur: string }
 export type Doc = {

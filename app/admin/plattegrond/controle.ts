@@ -28,15 +28,80 @@ const GANGPAD = new Set(['marktkraam', 'bakkraam', 'bar', 'glasbar', 'podium', '
 export const isTent = (o: Obj) => o.kind === 'materiaal' && (!!MATERIAAL[o.mat || '']?.tent || (o.mat || '').includes('tent'))
 const polyAfstand = (a: Pt[], b: Pt[]) => overlapt(a, b) ? 0 : Math.min(...a.map((p, i) => afstandSegPoly(p, a[(i + 1) % a.length], b)))
 const puntAfstand = (p: Pt, poly: Pt[]) => puntInPoly(p, poly) ? 0 : Math.min(...poly.map((q, i) => afstandTotLijn(p, q, poly[(i + 1) % poly.length])))
-const verUitElkaar = (os: Obj[]) => os.some((a, i) => os.slice(i + 1).some(b => polyAfstand(hoeken(a), hoeken(b)) >= BB.uitgangAfstand))
+
+// Uitgangen die tegen elkaar aan liggen (bijvoorbeeld twee bouwhekken van 3,5 m naast elkaar)
+// tellen als één uitgang met de breedtes opgeteld.
+export function uitgangGroepen(uitg: Obj[]): Obj[][] {
+  const g = uitg.map((_, i) => i)
+  const w = (i: number): number => g[i] === i ? i : (g[i] = w(g[i]))
+  for (let i = 0; i < uitg.length; i++) for (let j = i + 1; j < uitg.length; j++) if (polyAfstand(hoeken(uitg[i]), hoeken(uitg[j])) < 0.5) g[w(i)] = w(j)
+  const uit: Record<number, Obj[]> = {}
+  uitg.forEach((o, i) => { (uit[w(i)] ||= []).push(o) })
+  return Object.values(uit)
+}
+const breedteVan = (os: Obj[]) => os.reduce((s, o) => s + Math.max(o.w, o.h), 0)
+const groepenUitElkaar = (gs: Obj[][]) => gs.some((a, i) => gs.slice(i + 1).some(b => a.some(x => b.some(y => polyAfstand(hoeken(x), hoeken(y)) >= BB.uitgangAfstand))))
+
+// Het terrein: het vlak binnen de bouwhekken. Losse heklijnen worden aan elkaar geregen;
+// openingen (waar de uitgangen zitten) tot 20 m worden overbrugd, zolang de hekken zelf
+// minstens 70% van de omtrek vormen. Binnen het terrein gaat af wat geen publieksruimte is:
+// bars, kramen, podium, toiletten, aggregaten en delen die met een eigen hekkenring zijn afgezet.
+const GAT = 20
+const polyOpp = (p: Pt[]) => { let a = 0; for (let i = 0; i < p.length; i++) { const [x1, y1] = p[i], [x2, y2] = p[(i + 1) % p.length]; a += x1 * y2 - x2 * y1 } return Math.abs(a / 2) }
+const dd = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1])
+const NIET_PUBLIEK = new Set(['podium', 'backstage', 'parkeren', 'fietsen', 'opstelplaats'])
+export type Terrein = { poly: Pt[]; bruto: number; aftrek: number; netto: number; afgezet: number }
+export function terrein(doc: Doc): Terrein | null {
+  const objs = doc.objs.filter(o => !o.verborgen)
+  const lijnen = objs.filter(o => o.kind === 'hek' && o.mat === 'bouwhek' && (o.pts || []).length >= 2).map(o => o.pts!.slice())
+  const ringen: Pt[][] = []
+  let open = lijnen.filter(l => { if (l.length >= 3 && dd(l[0], l[l.length - 1]) < 0.5) { ringen.push(l); return false } return true })
+  while (open.length) {
+    open.sort((a, b) => lengte(b) - lengte(a))
+    let keten = open.shift()!, gaten = 0
+    for (let kant = 0; kant < 2; kant++) {
+      for (;;) {
+        const eind = keten[keten.length - 1]; let beste = -1, bd = GAT, om = false
+        open.forEach((l, i) => { const d1 = dd(eind, l[0]), d2 = dd(eind, l[l.length - 1]); if (d1 < bd) { bd = d1; beste = i; om = false } if (d2 < bd) { bd = d2; beste = i; om = true } })
+        if (beste < 0 || bd > dd(eind, keten[0]) && keten.length >= 3 && dd(eind, keten[0]) < GAT) break
+        const l = open.splice(beste, 1)[0]; gaten += bd; keten = keten.concat(om ? l.reverse() : l)
+      }
+      keten.reverse()
+    }
+    const sluit = dd(keten[0], keten[keten.length - 1])
+    if (keten.length >= 3 && sluit <= GAT && gaten + sluit <= 0.3 * (lengte(keten) + sluit)) ringen.push(keten)
+  }
+  if (!ringen.length) return null
+  ringen.sort((a, b) => polyOpp(b) - polyOpp(a))
+  const poly = ringen[0], bruto = polyOpp(poly)
+  if (bruto < 25) return null
+  const zwaartepunt = (p: Pt[]): Pt => [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length]
+  const binnenringen = ringen.slice(1).filter(r => puntInPoly(zwaartepunt(r), poly))
+  const afgezet = binnenringen.reduce((s, r) => s + polyOpp(r), 0)
+  const telt = (o: Obj) => puntInPoly(middenVan(o), poly) && !binnenringen.some(r => puntInPoly(middenVan(o), r))
+  const vlakken = objs.filter(o => o.kind === 'materiaal' && NIET_PUBLIEK.has(o.mat || '') && telt(o))
+  const los = objs.filter(o => (o.kind === 'partner' || (o.kind === 'materiaal' && !OMHULLEND.has(o.mat || '') && !isTent(o) && !MATERIAAL[o.mat || '']?.uitgang && stijlVan(MATERIAAL[o.mat || '']).s !== 'bord'))
+    && telt(o) && !vlakken.some(v => puntInPoly(middenVan(o), hoeken(v))))
+  const aftrek = afgezet + [...vlakken, ...los].reduce((s, o) => s + oppervlak(o), 0)
+  return { poly, bruto, aftrek, afgezet, netto: Math.max(0, bruto - aftrek) }
+}
+// Publieksruimte: het terrein binnen de hekken, plus aangevinkte vlakken die daarbuiten liggen.
+// Zonder gesloten hekkenlijn tellen alleen de aangevinkte vlakken en tenten.
+export function publieksruimte(doc: Doc, dichtheid: number) {
+  const t = terrein(doc)
+  const zones = doc.objs.filter(o => !o.verborgen && o.publiek && !(t && puntInPoly(middenVan(o), t.poly)))
+  const m2 = (t ? t.netto : 0) + zones.reduce((s, o) => s + oppervlak(o), 0)
+  const max = Math.floor((t ? t.netto * dichtheid : 0) + zones.reduce((s, o) => s + oppervlak(o) * (o.dichtheid || dichtheid), 0))
+  return { terrein: t, zones, m2, max, leeg: !t && !zones.length }
+}
 
 // De kengetallen bovenin: wat heb je, en wat heb je nodig bij dit aantal bezoekers
-export type Kengetallen = { bez: number; capaciteit: number | null; uitgangM: number; uitgangNodig: number; uitgangCap: number; uitgangen: number; wc: number; wcNodig: number; barM: number; barNodig: number; ehbo: boolean; hulpverleners: number }
+export type Kengetallen = { bez: number; capaciteit: number | null; uitgangM: number; uitgangNodig: number; uitgangCap: number; uitgangen: number; ontruimTijd: number | null; publiekM2: number; terrein: Terrein | null; wc: number; wcNodig: number; barM: number; barNodig: number; ehbo: boolean; hulpverleners: number }
 export function kengetallen(doc: Doc, partnerById: Record<string, PartnerRij>): Kengetallen {
   const n = { ...STANDAARD_NORMEN, ...(doc.normen || {}) }
   const bez = doc.meta?.bezoekers || 0
   const objs = doc.objs.filter(o => !o.verborgen), mats = objs.filter(o => o.kind === 'materiaal')
-  const zones = objs.filter(o => o.publiek)
+  const pr = publieksruimte(doc, n.dichtheid)
   const uitg = mats.filter(o => MATERIAAL[o.mat || '']?.uitgang)
   // bar: de lange zijde van elke bar, plus deelnemers die een bar zijn (alles behalve food)
   const barM = mats.filter(o => o.mat === 'bar').reduce((s, o) => s + Math.max(o.w, o.h), 0)
@@ -44,8 +109,9 @@ export function kengetallen(doc: Doc, partnerById: Record<string, PartnerRij>): 
   const uitM = uitg.reduce((s, o) => s + Math.max(o.w, o.h), 0), uitCap = uitg.reduce((s, o) => s + uitgangCap(o, n.uitgangPm), 0)
   return {
     bez,
-    capaciteit: zones.length ? Math.floor(zones.reduce((s, o) => s + oppervlak(o) * (o.dichtheid || n.dichtheid), 0)) : null,
-    uitgangen: uitg.length, uitgangM: uitM, uitgangCap: Math.floor(uitCap), uitgangNodig: bez / (uitM > 0 ? uitCap / uitM : n.uitgangPm),
+    capaciteit: pr.leeg ? null : pr.max, publiekM2: pr.m2, terrein: pr.terrein,
+    uitgangen: uitgangGroepen(uitg).length, uitgangM: uitM, uitgangCap: Math.floor(uitCap), uitgangNodig: bez / ((uitM > 0 ? uitCap / uitM : n.uitgangPm) * n.ontruimMin),
+    ontruimTijd: bez && uitCap > 0 ? bez / uitCap : null,
     wc: mats.reduce((s, o) => s + (MATERIAAL[o.mat || '']?.wc || 0), 0), wcNodig: bez ? Math.max(2, Math.ceil(bez / n.toiletPer)) : 0,
     barM, barNodig: bez / n.barPer,
     ehbo: mats.some(o => o.mat === 'ehbo'), hulpverleners: bez ? Math.max(2, Math.ceil(bez / n.ehboPer)) : 0,
@@ -112,14 +178,18 @@ export function controleer(doc: Doc, partnerById: Record<string, PartnerRij>): C
   const gem = breedte > 0 ? cap / breedte : n.uitgangPm
   const onbekend = uitg.filter(o => !o.deur).length
   const soort = onbekend ? ` Bij ${onbekend === uitg.length ? 'alle uitgangen' : onbekend + ' van de uitgangen'} is de soort doorgang niet opgegeven: daar reken ik met ${n.uitgangPm} per meter. Een open doorgang telt voor 135, een enkele deur voor 110 en een dubbele deur voor 90 personen per meter (Bbgbop art. 3.35).` : ' Gerekend per soort doorgang: open 135, enkele deur 110, dubbele deur 90 personen per meter (Bbgbop art. 3.35).'
-  const teSmal = uitg.filter(o => Math.max(o.w, o.h) < BB.doorgangMin)
-  const geenBrede = uitg.length > 0 && !uitg.some(o => Math.max(o.w, o.h) >= n.uitgangMin - 1e-6)
-  if (uitg.length < 2) uit.push({ id: 'uitgang', status: 'actie', titel: 'Minimaal twee uitgangen', uitleg: 'Teken de ingang en de nooduitgangen in. Er horen er minstens twee te zijn, bij voorkeur tegenover elkaar.', naar: 'materialen', ids: uitg.map(o => o.id) })
+  const ug = uitgangGroepen(uitg), nu = ug.length
+  const teSmal = ug.filter(g => breedteVan(g) < BB.doorgangMin).flat()
+  const geenBrede = nu > 0 && !ug.some(g => breedteVan(g) >= n.uitgangMin - 1e-6)
+  const tijd = bez && cap > 0 ? bez / cap : 0, minTxt = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',') + (Math.round(v * 10) === 10 ? ' minuut' : ' minuten')
+  const leegTxt = tijd ? ` Bij deze breedte is het terrein in ${minTxt(tijd)} leeg.` : ''
+  const samengevoegd = nu < uitg.length ? ' Uitgangen die tegen elkaar aan liggen tel ik als één uitgang.' : ''
+  if (nu < 2) uit.push({ id: 'uitgang', status: 'actie', titel: 'Minimaal twee uitgangen', uitleg: 'Teken de ingang en de nooduitgangen in. Er horen er minstens twee te zijn, bij voorkeur tegenover elkaar.' + samengevoegd, naar: 'materialen', ids: uitg.map(o => o.id) })
   else if (teSmal.length) uit.push({ id: 'uitgang', status: 'actie', titel: 'Uitgang te smal', uitleg: `Elke doorgang in een vluchtroute is minstens ${nl(BB.doorgangMin)} m breed (Bbgbop art. 3.34).`, ids: teSmal.map(o => o.id) })
   else if (geenBrede) uit.push({ id: 'uitgang', status: 'actie', titel: 'Geen uitgang van 0,85 m of breder', uitleg: `Minstens één doorgang in de vluchtroute is ${nl(n.uitgangMin)} m breed of meer, de rest minstens ${nl(BB.doorgangMin)} m (Bbgbop art. 3.34).`, ids: uitg.map(o => o.id) })
-  else if (bez && cap < bez) uit.push({ id: 'uitgang', status: 'actie', titel: 'Te weinig uitgangsbreedte', uitleg: `${uitg.length} uitgangen, samen ${fmt(breedte)}: genoeg voor ${nl(cap)} personen. Je verwacht er ${nl(bez)}. Je hebt nog ${fmt((bez - cap) / gem)} extra nodig.${soort}`, ids: uitg.map(o => o.id) })
-  else if (bez > BB.tweeUitgangen && !verUitElkaar(uitg)) uit.push({ id: 'uitgang', status: 'actie', titel: 'Uitgangen liggen te dicht bij elkaar', uitleg: `Boven ${BB.tweeUitgangen} personen horen er twee uitgangen te zijn die minstens ${BB.uitgangAfstand} m uit elkaar liggen (Bbgbop art. 3.33).`, ids: uitg.map(o => o.id) })
-  else uit.push({ id: 'uitgang', status: bez ? 'ok' : 'tip', titel: `${uitg.length} uitgangen, samen ${fmt(breedte)}`, uitleg: bez ? `Genoeg voor ${nl(cap)} personen. De breedtes staan bij elke uitgang op de tekening.${soort}` : 'Vul het aantal bezoekers in, dan reken ik de capaciteit na.', ids: uitg.map(o => o.id) })
+  else if (bez && cap * n.ontruimMin < bez) uit.push({ id: 'uitgang', status: 'actie', titel: 'Te weinig uitgangsbreedte', uitleg: `${nu} uitgangen, samen ${fmt(breedte)}: daar kunnen ${nl(cap)} personen per minuut doorheen. Je verwacht er ${nl(bez)}.${leegTxt} De norm van deze tekening is ${minTxt(n.ontruimMin)}: daarvoor heb je nog ${fmt((bez / n.ontruimMin - cap) / gem)} extra nodig. Op een open terrein rekent de gemeente vaak met een langere tijd dan in een gebouw of tent; spreek die af en pas hem aan bij de normen.${soort}`, ids: uitg.map(o => o.id) })
+  else if (bez > BB.tweeUitgangen && !groepenUitElkaar(ug)) uit.push({ id: 'uitgang', status: 'actie', titel: 'Uitgangen liggen te dicht bij elkaar', uitleg: `Boven ${BB.tweeUitgangen} personen horen er twee uitgangen te zijn die minstens ${BB.uitgangAfstand} m uit elkaar liggen (Bbgbop art. 3.33).`, ids: uitg.map(o => o.id) })
+  else uit.push({ id: 'uitgang', status: bez ? 'ok' : 'tip', titel: `${nu} uitgangen, samen ${fmt(breedte)}`, uitleg: bez ? `Daar kunnen ${nl(cap)} personen per minuut doorheen.${leegTxt} De breedtes staan bij elke uitgang op de tekening.${samengevoegd}${soort}` : 'Vul het aantal bezoekers in, dan reken ik de capaciteit na.', ids: uitg.map(o => o.id) })
 
   // 4b. vrij vlak voor elke uitgang: aan beide kanten zo diep als de uitgang breed is (art. 5.18 lid 2)
   const vast = (o: Obj) => (o.kind === 'partner' || (o.kind === 'materiaal' && !OMHULLEND.has(o.mat || '') && !MATERIAAL[o.mat || '']?.uitgang && stijlVan(MATERIAAL[o.mat || '']).s !== 'bord' && !isTent(o)))
@@ -142,14 +212,17 @@ export function controleer(doc: Doc, partnerById: Record<string, PartnerRij>): C
   else if (inricht.length > 1) uit.push({ id: 'gangpad', status: 'ok', titel: 'Gangpaden tussen stands en kramen', uitleg: `Nergens een doorgang smaller dan ${nl(BB.gangpad)} m (Bbgbop art. 5.18).` })
 
   // 5. capaciteit publieksruimte
-  const zones = objs.filter(o => o.publiek)
-  if (zones.length) {
-    const opp = zones.reduce((s, o) => s + oppervlak(o), 0)
-    const max = Math.floor(zones.reduce((s, o) => s + oppervlak(o) * (o.dichtheid || n.dichtheid), 0))
-    uit.push(bez && max < bez
-      ? { id: 'capaciteit', status: 'actie', titel: 'Publieksruimte te klein', uitleg: `${nl(opp)} m² publieksruimte is goed voor ${nl(max)} personen. Je verwacht er ${nl(bez)}.`, ids: zones.map(o => o.id) }
-      : { id: 'capaciteit', status: 'ok', titel: `Publieksruimte ${nl(Math.round(opp))} m²`, uitleg: `Goed voor maximaal ${nl(max)} personen.`, ids: zones.map(o => o.id) })
-  } else uit.push({ id: 'capaciteit', status: 'tip', titel: 'Publieksruimte aangeven', uitleg: 'Teken met de pen het vlak waar publiek staat en vink Publieksruimte aan. Dan zie je het oppervlak en hoeveel mensen erop passen.' })
+  const pr = publieksruimte(doc, n.dichtheid), dTxt = String(n.dichtheid).replace('.', ',')
+  if (pr.leeg) uit.push({ id: 'capaciteit', status: 'tip', titel: 'Publieksruimte aangeven', uitleg: 'Zet de bouwhekken rond het terrein: alles binnen de hekkenlijn telt dan als publieksruimte, min wat er aan bars, kramen en podia op staat. Zonder hekken kun je met de pen een vlak tekenen en Publieksruimte aanvinken.' })
+  else {
+    const t = pr.terrein, ids = pr.zones.map(o => o.id)
+    const hoe = t
+      ? `Terrein binnen de bouwhekken ${nl(Math.round(t.bruto))} m². Daar gaat ${nl(Math.round(t.aftrek))} m² af voor bars, kramen, podia, toiletten en afgezette delen. Tenten tellen mee als publieksruimte.${pr.zones.length ? ` Aangevinkte vlakken buiten de hekken zijn erbij opgeteld.` : ''} Gerekend met ${dTxt} personen per m².`
+      : `De aangevinkte vlakken en tenten samen. Zet je de bouwhekken rond het terrein, dan reken ik met alles binnen de hekkenlijn.`
+    uit.push(bez && pr.max < bez
+      ? { id: 'capaciteit', status: 'actie', titel: 'Publieksruimte te klein', uitleg: `${nl(Math.round(pr.m2))} m² publieksruimte is goed voor ${nl(pr.max)} personen. Je verwacht er ${nl(bez)}. ${hoe}`, ids }
+      : { id: 'capaciteit', status: 'ok', titel: `Publieksruimte ${nl(Math.round(pr.m2))} m²`, uitleg: `Goed voor maximaal ${nl(pr.max)} personen${bez ? `. Bij ${nl(bez)} bezoekers is dat ${String(Math.round(bez / pr.m2 * 100) / 100).replace('.', ',')} per m²` : ''}. ${hoe}`, ids })
+  }
 
   // 6. toiletten
   const wcs = mats.reduce((s, o) => s + (MATERIAAL[o.mat || '']?.wc || 0), 0)
@@ -241,13 +314,13 @@ export function controleer(doc: Doc, partnerById: Record<string, PartnerRij>): C
       }
       if (ver > BB.loop) mist.push(`loopafstand tot een uitgang is hemelsbreed ${fmt(ver)}, hooguit ${BB.loop} m (art. 3.32): zet er een uitgang bij`)
     }
-    if (P > BB.tweeUitgangen && (ex.length < 2 || !verUitElkaar(ex))) mist.push(`twee uitgangen die minstens ${BB.uitgangAfstand} m uit elkaar liggen (art. 3.33)`)
+    if (P > BB.tweeUitgangen && !groepenUitElkaar(uitgangGroepen(ex))) mist.push(`twee uitgangen die minstens ${BB.uitgangAfstand} m uit elkaar liggen (art. 3.33)`)
     if (!van('noodverlichting').some(o => bij(o, 1.5))) mist.push(P > 75 ? 'noodverlichting en vluchtrouteaanduiding (art. 4.3 en 4.15)' : 'vluchtrouteaanduiding boven de uitgangen (art. 4.15, vanaf 50 personen)')
     if (!van('blusser', 'haspel').some(o => bij(o, 2))) mist.push('blusmiddel (art. 4.20)')
     if (P > 150 && !van('brandweeringang').some(o => bij(o, 2))) mist.push('brandweeringang (art. 4.24)')
     uit.push(mist.length
       ? { id: 'tent-' + t.id, status: 'actie', titel: `${naamVan(t)}: ${mist.length} ${mist.length === 1 ? 'punt' : 'punten'} bij ${nl(P)} personen`, uitleg: 'Nog regelen: ' + mist.join('; ') + '.', ids: [t.id], naar: 'materialen' }
-      : { id: 'tent-' + t.id, status: 'ok', titel: `${naamVan(t)}: in orde voor ${nl(P)} personen`, uitleg: `${ex.length} ${ex.length === 1 ? 'uitgang' : 'uitgangen'}, samen ${fmt(br)}${P > 75 ? ', noodverlichting' : ', vluchtrouteaanduiding'}, blusmiddel${P > 150 ? ' en brandweeringang' : ''} staan erop.${P > 150 ? ' Lever deze tent ook als losse plattegrond aan, met de opstelling van de inventaris.' : ''}`, ids: [t.id] })
+      : { id: 'tent-' + t.id, status: 'ok', titel: `${naamVan(t)}: in orde voor ${nl(P)} personen`, uitleg: `${uitgangGroepen(ex).length} ${uitgangGroepen(ex).length === 1 ? 'uitgang' : 'uitgangen'}, samen ${fmt(br)}${P > 75 ? ', noodverlichting' : ', vluchtrouteaanduiding'}, blusmiddel${P > 150 ? ' en brandweeringang' : ''} staan erop.${P > 150 ? ' Lever deze tent ook als losse plattegrond aan, met de opstelling van de inventaris.' : ''}`, ids: [t.id] })
   }
 
   // 10c. brandweer: ingang en opstelplaats
