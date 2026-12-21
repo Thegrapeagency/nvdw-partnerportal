@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "mcp__Supabase__execute_sql",
+      "mcp__Supabase__apply_migration",
+      "mcp__Supabase__deploy_edge_function",
+      "mcp__Supabase__list_tables",
+      "mcp__Supabase__list_migrations",
+      "mcp__Supabase__list_extensions",
+      "mcp__Supabase__list_edge_functions",
+      "mcp__Supabase__get_edge_function",
+      "mcp__Supabase__list_projects",
+      "mcp__Supabase__get_project",
+      "mcp__Supabase__get_project_url",
+      "mcp__Supabase__get_advisors",
+      "mcp__Supabase__get_issues",
+      "mcp__Supabase__query_logs",
+      "mcp__Supabase__search_docs",
+      "mcp__Vercel__list_teams",
+      "mcp__Vercel__list_projects",
+      "mcp__Vercel__get_project",
+      "mcp__Vercel__list_deployments",
+      "mcp__Vercel__get_deployment",
+      "mcp__Vercel__list_deployment_events",
+      "mcp__Vercel__get_runtime_logs",
+      "mcp__Vercel__get_runtime_errors"
+    ],
+    "ask": [
+      "mcp__Supabase__delete_branch",
+      "mcp__Supabase__reset_branch",
+      "mcp__Supabase__pause_project",
+      "mcp__Vercel__add_project_domain",
+      "mcp__Vercel__create_or_transfer_domain",
+      "mcp__Vercel__create_record",
+      "mcp__Vercel__update_record",
+      "mcp__Vercel__replace_domain_dns_records",
+      "mcp__Vercel__buy_domain",
+      "mcp__Vercel__buy_credits",
+      "mcp__Vercel__create_project_env",
+      "mcp__Vercel__edit_project_env",
+      "mcp__Vercel__get_project_env",
+      "mcp__Vercel__filter_project_envs",
+      "mcp__Vercel__get_shared_env_var",
+      "mcp__Vercel__create_ai_gateway_api_key"
+    ]
+  }
+}
