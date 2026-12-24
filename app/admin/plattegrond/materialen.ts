@@ -132,6 +132,7 @@ export const MATERIALEN: Materiaal[] = [
   { key: 'statafel', label: 'Statafel', cat: 'Horeca & meubilair', w: 0.8, h: 0.8, kleur: '#8b8574', icoon: I.statafel, rond: true },
   { key: 'picknick', label: 'Picknicktafel', cat: 'Horeca & meubilair', w: 2, h: 1.8, kleur: '#8b8574', icoon: I.picknick },
   { key: 'lounge', label: 'Loungeset', cat: 'Horeca & meubilair', w: 3, h: 2, kleur: '#8b8574', icoon: I.zitje },
+  { key: 'koelkast', label: 'Barkoeling / koelkast', cat: 'Horeca & meubilair', w: 1.3, h: 0.7, kleur: '#4299e1', icoon: I.koeling },
   { key: 'koeling', label: 'Koelcel / koelwagen', cat: 'Horeca & meubilair', w: 3, h: 2.5, kleur: '#4299e1', icoon: I.koeling },
   { key: 'parasol', label: 'Parasol', cat: 'Horeca & meubilair', w: 3, h: 3, kleur: '#c9a24b', icoon: I.parasol, rond: true },
   { key: 'heater', label: 'Terrasheater', cat: 'Horeca & meubilair', w: 0.6, h: 0.6, kleur: '#dd6b20', icoon: I.heater, rond: true },
@@ -204,7 +205,7 @@ const STIJL: Record<string, Stijl> = {
   tent6x12: { s: 'vorm', vul: '#e4e4e4', patroon: 'kruis', tekst: 'TENT' }, tent10x20: { s: 'vorm', vul: '#e4e4e4', patroon: 'kruis', tekst: 'TENT' }, stretchtent: { s: 'vorm', vul: '#efe6d2', tekst: 'STRETCHTENT' },
   bar: { s: 'vorm', vul: '#c4c4c4', tekst: 'BAR' }, glasbar: { s: 'vorm', vul: '#c4c4c4', tekst: 'GLAS' }, bakkraam: { s: 'vorm', vul: '#f48fb1', tekst: 'FOOD' },
   buffet: { s: 'vorm', vul: '#a0703f' }, marktkraam: { s: 'vorm', vul: '#7b3f2a', patroon: 'strepen' }, statafel: { s: 'vorm', vul: '#a0703f' }, picknick: { s: 'vorm', vul: '#c9a24b', patroon: 'strepen' }, lounge: { s: 'vorm', vul: '#b08968' },
-  koeling: { s: 'vorm', vul: '#2f6db5', tekst: 'KOEL' }, zeecontainer: { s: 'vorm', vul: '#1f4e8c', tekst: 'CONT' }, container: { s: 'vorm', vul: '#5a5a5a', tekst: 'AFVAL' }, afval: { s: 'vorm', vul: '#5a5a5a' },
+  koeling: { s: 'vorm', vul: '#2f6db5', tekst: 'KOEL' }, koelkast: { s: 'vorm', vul: '#2f6db5' }, zeecontainer: { s: 'vorm', vul: '#1f4e8c', tekst: 'CONT' }, container: { s: 'vorm', vul: '#5a5a5a', tekst: 'AFVAL' }, afval: { s: 'vorm', vul: '#5a5a5a' },
   productie: { s: 'vorm', vul: '#8a9a5b', tekst: 'OFFICE' }, backstage: { s: 'vorm', vul: '#c5cfa5', tekst: 'CREW' },
   podium: { s: 'vorm', vul: '#f4511e', tekst: 'PODIUM' }, foh: { s: 'vorm', vul: '#f4511e', tekst: 'FOH' }, dj: { s: 'vorm', vul: '#f4511e', tekst: 'DJ' }, speaker: { s: 'vorm', vul: '#333333' },
   tribune: { s: 'vorm', vul: '#cfcfcf', patroon: 'strepen', tekst: 'TRIBUNE' },
@@ -249,7 +250,7 @@ export const VAKLAGEN = [
   { id: 'partners', naam: 'Deelnemers', kleur: '#2e6b3a' },
   { id: 'teksten', naam: 'Teksten & maten', kleur: '#333333' },
 ]
-const NAAR_FACILITAIR = new Set(['afval', 'container', 'koeling', 'zeecontainer', 'productie', 'backstage', 'garderobe', 'fietsen', 'parkeren'])
+const NAAR_FACILITAIR = new Set(['afval', 'container', 'koeling', 'koelkast', 'zeecontainer', 'productie', 'backstage', 'garderobe', 'fietsen', 'parkeren'])
 const NAAR_CONSTRUCTIE = new Set(['podium', 'tribune', 'foh', 'dj', 'rolstoelplatform'])
 export function laagVanMateriaal(m?: Materiaal): string {
   if (!m) return 'publiek'

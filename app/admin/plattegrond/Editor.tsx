@@ -22,6 +22,7 @@ import Terrein3D from './Terrein3D'
 import { maakDxf } from './dxf'
 import { feitenVan, planInhoud, planPdf, type Plan } from './plan'
 import PlanDialoog from './PlanDialoog'
+import { OPSTELLINGEN, OPSTELLING, type Opstelling } from './sets'
 import { STROOM, AANSLUITINGEN, AANSLUITING, KVA, maxKw, isAggregaat, kvaVan, aggKw, aggAmpere, spanningsval, kabelType, stroomLabel, stroomBalans, toebehoren } from './techniek'
 import { isTent, controleer, kengetallen, OMHULLEND, type Check } from './controle'
 import { maakBlad, kiesSchaal, PAPIER, SCHALEN, type Gebied } from './blad'
@@ -339,6 +340,17 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
     const c = op || midden()
     const basis: Obj = { id: uid(), kind: 'materiaal', mat: m.key, x: rs(c[0] - m.w / 2), y: rs(c[1] - m.h / 2), w: m.w, h: m.h, rot: 0, laag: laagVoor('materiaal', m.key), ...(m.uitgang ? { toonLabel: true } : {}), ...(m.key === 'hekpoort' ? { deur: 'open' as const } : {}), ...(STROOM[m.key] || {}), ...(m.key === 'aggregaat' ? { kva: 60 } : m.key === 'aggregaat_groot' ? { kva: 150 } : {}) }
     voegToe([op ? basis : vrijePlek(basis)]); setTool('select')
+  }
+  const plaatsOpstelling = (s: Opstelling, op?: Pt) => {
+    let c = op || midden(); const g = uid()
+    if (!op) { const vak = vrijePlek({ id: '', kind: 'rect', x: c[0] - s.w / 2 - 0.5, y: c[1] - s.h / 2 - 0.5, w: s.w + 1, h: s.h + 1, rot: 0 }); c = [vak.x + vak.w / 2, vak.y + vak.h / 2] }
+    c = [rs(c[0]), rs(c[1])]
+    const nieuw: Obj[] = s.delen.map(d => {
+      const m = MATERIAAL[d.mat]
+      if (d.pts) return { id: uid(), kind: 'hek' as const, mat: d.mat, x: 0, y: 0, w: 0, h: 0, rot: 0, pts: d.pts.map(([x, y]) => [r2(c[0] + x), r2(c[1] + y)] as Pt), laag: laagVoor('hek', d.mat), groep: g }
+      return { id: uid(), kind: 'materiaal' as const, mat: d.mat, x: r2(c[0] + d.x), y: r2(c[1] + d.y), w: d.w ?? m.w, h: d.h ?? m.h, rot: 0, laag: laagVoor('materiaal', d.mat), groep: g, ...(STROOM[d.mat] || {}), ...(d.extra || {}) }
+    })
+    voegToe(nieuw); setSel(nieuw.map(o => o.id)); setTool('select'); flash(`${s.label} geplaatst als groep. Draai met R, of degroepeer (⌘⇧G) om onderdelen los te verplaatsen.`, 5000)
   }
   const plaatsLegenda = () => {
     const pts = doc.objs.flatMap(hoeken)
@@ -1782,9 +1794,10 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
               onDrop={e => {
                 e.preventDefault()
                 const p = naarM(e.clientX, e.clientY)
-                const pid = e.dataTransfer.getData('partner'), mk = e.dataTransfer.getData('materiaal')
+                const pid = e.dataTransfer.getData('partner'), mk = e.dataTransfer.getData('materiaal'), sk = e.dataTransfer.getData('opstelling')
                 const f = e.dataTransfer.files[0]
                 if (pid && partnerById[pid]) plaatsPartner(partnerById[pid], p)
+                else if (sk && OPSTELLING[sk]) plaatsOpstelling(OPSTELLING[sk], p)
                 else if (mk && MATERIAAL[mk]) plaatsMateriaal(MATERIAAL[mk], p)
                 else if (f && (f.type.startsWith('image/') || f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'))) kiesLocatie(f)
               }}>
@@ -2102,6 +2115,22 @@ export default function PlattegrondEditor({ adapter, flash }: { adapter: Adapter
                 </>}
                 {zijTab === 'materialen' && <>
                   <input style={{ ...mini, marginBottom: 6 }} placeholder="Zoek materiaal… (aggregaat, hek, tent)" value={matZoek} onChange={e => setMatZoek(e.target.value)} />
+                  {(() => {
+                    const q = matZoek.trim().toLowerCase(), sets = OPSTELLINGEN.filter(s => !q || (s.label + ' ' + s.uitleg).toLowerCase().includes(q)); if (!sets.length) return null
+                    return <div data-blok="opstellingen" style={{ marginBottom: 10 }}>
+                      <div style={{ ...sectie, marginTop: 6 }}>Opstellingen</div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                        {sets.map(s => (
+                          <div key={s.key} data-opstelling={s.key} draggable onDragStart={e => e.dataTransfer.setData('opstelling', s.key)} onClick={() => plaatsOpstelling(s)} title={`${s.uitleg} · ${String(s.w).replace('.', ',')} × ${String(s.h).replace('.', ',')} m`}
+                            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 6px', borderRadius: 8, cursor: 'grab', border: '1px solid rgba(0,0,0,0.08)', background: '#fff' }} className="pg-tegel">
+                            <svg width="24" height="24" viewBox="0 0 24 24" style={{ flexShrink: 0 }} dangerouslySetInnerHTML={{ __html: symboolSvg(MATERIAAL[s.hoofd]) }} />
+                            <span style={{ fontSize: 11, color: 'var(--pg-inkt)', lineHeight: 1.2, overflow: 'hidden' }}>{s.label}<br /><span style={{ color: '#a39d8c', fontSize: 10 }}>{s.delen.length} onderdelen</span></span>
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: '#a39d8c', lineHeight: 1.5, marginTop: 4 }}>Vaste combinatie in één keer, met blusser en afvalbak erbij. De onderdelen tellen mee in de materiaallijst.</div>
+                    </div>
+                  })()}
                   {CATEGORIEEN.map(cat => {
                     const items = matGefilterd.filter(m => m.cat === cat); if (!items.length) return null
                     return <div key={cat} style={{ marginBottom: 10 }}>

@@ -27,7 +27,7 @@ export const maxKw = (a: Aansluiting) => (a.fasen === 3 ? W3 * 400 * a.a : 230 *
 
 // Gangbare aansluiting en afname per materiaal: wordt ingevuld bij het plaatsen
 export const STROOM: Record<string, { aansl: string; kw: number }> = {
-  bar: { aansl: 'c16', kw: 6 }, glasbar: { aansl: 's16', kw: 1 }, koeling: { aansl: 's16', kw: 2.5 }, bakkraam: { aansl: 'c32', kw: 15 },
+  bar: { aansl: 'c16', kw: 6 }, glasbar: { aansl: 's16', kw: 1 }, koeling: { aansl: 's16', kw: 2.5 }, koelkast: { aansl: 's16', kw: 0.5 }, bakkraam: { aansl: 'c32', kw: 15 },
   marktkraam: { aansl: 's16', kw: 1 }, podium: { aansl: 'c63', kw: 30 }, foh: { aansl: 'c16', kw: 5 }, dj: { aansl: 's16', kw: 2 },
   lichtmast: { aansl: 's16', kw: 1.5 }, toiletwagen: { aansl: 's16', kw: 2 }, kassa: { aansl: 's16', kw: 1 }, munten: { aansl: 's16', kw: 1 },
   productie: { aansl: 's16', kw: 3 }, ehbo: { aansl: 's16', kw: 2 }, backstage: { aansl: 's16', kw: 2 }, garderobe: { aansl: 's16', kw: 0.5 },
